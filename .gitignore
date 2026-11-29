@@ -1,3 +1,14 @@
-.streamlit/secrets.toml
+# Rahasia
 .env
+.streamlit/secrets.toml
+# Lingkungan & cache
+.venv/
+venv/
 __pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+# Laporan yang diunduh
+TuneMatch_Laporan_*.pdf
+TuneMatch_Laporan_*.xlsx
+.DS_Store

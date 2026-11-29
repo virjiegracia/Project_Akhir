@@ -1,0 +1,16 @@
+[theme]
+primaryColor = "#257de0"
+base = "light"
+
+[client]
+# Jangan tampilkan stack trace ke pengguna
+showErrorDetails = "none"
+toolbarMode = "minimal"
+# Navigasi bawaan diganti page_link di ui/sidebar.py agar label halaman utama "Beranda", bukan "app"
+showSidebarNavigation = false
+
+[server]
+maxUploadSize = 2
+
+[runner]
+magicEnabled = false
