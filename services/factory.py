@@ -1,159 +1,79 @@
-"""Pemilihan penyedia (asli vs demo) per layanan - titik Dependency Injection aplikasi.
+"""Pemilih provider (dependency injection)  -  NATALIA (branch feature/api-gemini-cache).
 
-Aturan:
-- Last.fm : ada LASTFM_API_KEY -> LastFMClient, selain itu FakeMusicProvider.
-- Gemini  : ada GEMINI_API_KEY & paket terpasang -> GeminiClient (dibungkus FallbackAI);
-            tanpa key/error -> RuleBasedAI.
-- Deezer  : DeezerClient (tanpa key); gagal -> None -> placeholder di UI.
-- TUNEMATCH_DEMO=1 memaksa semuanya ke mode demo (tanpa jaringan sama sekali).
+get_providers() memilih implementasi tiap layanan:
+
+| Layanan | Ada key / berhasil                  | Tanpa key / gagal                     |
+| Last.fm | LastFMClient                        | FakeMusicProvider (data demo)         |
+| Gemini  | GeminiClient dibungkus FallbackAI   | RuleBasedAI + pemberitahuan           |
+| Deezer  | DeezerClient (tanpa key)            | None -> UI memakai sampul placeholder |
+| TUNEMATCH_DEMO=1 -> semua demo, tanpa jaringan                                  |
 """
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from typing import Callable
 
-from core.config import Settings
-from core.models import make_key
-from services.base import AIProvider, MediaProvider, MusicDataProvider, ProviderAuthError
-from services.fake_providers import FakeMediaProvider, FakeMusicProvider
+from core.config import DEFAULT_GEMINI_MODEL, get_setting, is_demo_forced
+from services.base import AIProvider, MediaProvider, MusicDataProvider, ServiceError
+from services.fake_providers import FakeMusicProvider
 from services.rule_based_ai import RuleBasedAI
 
-log = logging.getLogger("tunematch")
-
-
-class FallbackAI(AIProvider):
-    """Membungkus AI utama (Gemini); error apa pun -> otomatis memakai AI cadangan (aturan)."""
-
-    def __init__(self, primary: AIProvider, fallback: AIProvider, notices: list[str]) -> None:
-        self.primary = primary
-        self.fallback = fallback
-        self.notices = notices
-        self.degraded_reason: str | None = None
-        self.name = primary.name
-        self.is_demo = primary.is_demo
-
-    @property
-    def api_calls(self) -> int:
-        return self.primary.api_calls
-
-    @property
-    def is_degraded(self) -> bool:
-        return self.degraded_reason is not None
-
-    def _fail(self, task: str, exc: Exception) -> None:
-        reason = str(exc) or exc.__class__.__name__
-        log.warning("AI utama gagal pada %s: %s", task, reason)
-        self.degraded_reason = reason
-        self.notices.append(f"Gemini gagal saat {task} ({reason}), dipakai mode cadangan.")
-
-    def mood_to_tags(self, description: str, favorites: list[dict]) -> dict:
-        try:
-            result = self.primary.mood_to_tags(description, favorites)
-            if len(result.get("lastfm_tags", [])) < 3:  # lengkapi bila kurang dari 3 tag
-                extra = self.fallback.mood_to_tags(description, favorites)["lastfm_tags"]
-                for tag in extra:
-                    if len(result["lastfm_tags"]) >= 3:
-                        break
-                    if tag not in result["lastfm_tags"]:
-                        result["lastfm_tags"].append(tag)
-            return result
-        except Exception as exc:
-            self._fail("analisis suasana", exc)
-            return self.fallback.mood_to_tags(description, favorites)
-
-    def explain_recommendations(self, description, mood_tags, favorites, songs) -> dict[str, str]:
-        try:
-            result = dict(self.primary.explain_recommendations(description, mood_tags, favorites, songs))
-        except Exception as exc:
-            self._fail("penjelasan rekomendasi", exc)
-            return self.fallback.explain_recommendations(description, mood_tags, favorites, songs)
-        missing = [s for s in songs if s["key"] not in result]
-        if missing:  # lengkapi lagu yang tidak dijelaskan Gemini
-            result.update(self.fallback.explain_recommendations(description, mood_tags, favorites, missing))
-        return result
-
-    def summarize_taste(self, favorites, results, mood_tags) -> str:
-        try:
-            return self.primary.summarize_taste(favorites, results, mood_tags)
-        except Exception as exc:
-            self._fail("ringkasan selera", exc)
-            return self.fallback.summarize_taste(favorites, results, mood_tags)
+log = logging.getLogger(__name__)
 
 
 @dataclass
 class Providers:
     music: MusicDataProvider
-    media: MediaProvider
     ai: AIProvider
-    settings: Settings
+    media: MediaProvider | None = None
+    status: dict[str, str] = field(default_factory=dict)   # untuk bagian "Sumber data" di sidebar
     notices: list[str] = field(default_factory=list)
 
-    def status(self) -> dict[str, str]:
-        """Status per layanan: 'api' (asli), 'demo', atau 'fallback' (asli tapi gagal)."""
-        ai_status = "demo" if self.ai.is_demo else "api"
-        if isinstance(self.ai, FallbackAI) and self.ai.is_degraded:
-            ai_status = "fallback"
-        media_status = "demo" if self.media.is_demo else ("api" if self.media.is_available else "fallback")
-        return {"lastfm": "demo" if self.music.is_demo else "api", "gemini": ai_status, "deezer": media_status}
-
-    @property
-    def mode_label(self) -> str:
-        values = set(self.status().values())
-        if values == {"api"}:
-            return "API Asli"
-        if values == {"demo"}:
-            return "Demo"
-        return "Campuran (sebagian demo)"
-
     def drain_notices(self) -> list[str]:
-        items = list(dict.fromkeys(self.notices))  # unik, urutan tetap
-        self.notices.clear()
-        return items
-
-    def total_api_calls(self) -> int:
-        return self.music.api_calls + self.media.api_calls + self.ai.api_calls
+        """Ambil lalu kosongkan pemberitahuan (ditampilkan sekali oleh UI)."""
+        out, self.notices[:] = list(self.notices), []
+        return out
 
 
-def build_demo_providers(settings: Settings | None = None) -> Providers:
-    return Providers(music=FakeMusicProvider(), media=FakeMediaProvider(), ai=RuleBasedAI(),
-                     settings=settings or Settings(force_demo=True))
+def _default_media() -> MediaProvider:
+    from services.deezer import DeezerClient  # impor tertunda: modul milik Virjie, hanya dibutuhkan di mode API
+    return DeezerClient()
 
 
-def get_providers(settings: Settings | None = None) -> Providers:
-    """Bangun penyedia sesuai ketersediaan key (lihat docstring modul)."""
-    settings = settings or Settings.load()
-    if settings.force_demo:
-        providers = build_demo_providers(settings)
-        providers.notices.append("Mode Demo dipaksa lewat TUNEMATCH_DEMO=1.")
-        return providers
-
+def get_providers(setting: Callable[[str, str], str] = get_setting, demo: bool | None = None,
+                  media_factory: Callable[[], MediaProvider] = _default_media) -> Providers:
+    """`setting` dan `media_factory` bisa diganti agar fungsi ini dapat dites tanpa .env maupun jaringan."""
+    demo = is_demo_forced() if demo is None else demo
     notices: list[str] = []
-    if settings.has_lastfm:
-        from services.lastfm import LastFMClient
+    status: dict[str, str] = {}
 
-        music: MusicDataProvider = LastFMClient(settings.lastfm_api_key)
-    else:
-        music = FakeMusicProvider()
+    # --- Last.fm ---------------------------------------------------------------
+    music: MusicDataProvider = FakeMusicProvider()
+    status["Last.fm"] = "Mode Demo"
+    if not demo and setting("LASTFM_API_KEY", ""):
+        from services.lastfm import LastFMClient  # impor tertunda: hanya dipakai bila ada key
+        music, status["Last.fm"] = LastFMClient(setting("LASTFM_API_KEY", "")), "API asli"
 
-    try:
-        from services.deezer import DeezerClient
-
-        media: MediaProvider = DeezerClient()
-    except Exception as exc:  # requests tidak tersedia, dll.
-        log.warning("Deezer tidak tersedia: %s", exc)
-        media = FakeMediaProvider()
-
-    fallback_ai = RuleBasedAI()
-    ai: AIProvider = fallback_ai
-    if settings.has_gemini:
+    # --- Gemini ----------------------------------------------------------------
+    ai: AIProvider = RuleBasedAI()
+    status["Gemini"] = "Mode Demo (aturan)"
+    gemini_key = setting("GEMINI_API_KEY", "")
+    if not demo and gemini_key:
         try:
-            from services.gemini import GeminiClient
+            from services.gemini import FallbackAI, GeminiClient
+            ai = FallbackAI(GeminiClient(gemini_key, setting("GEMINI_MODEL", DEFAULT_GEMINI_MODEL) or DEFAULT_GEMINI_MODEL),
+                            ai, notices)
+            status["Gemini"] = "API asli"
+        except ServiceError as exc:
+            notices.append(f"Gemini tidak dapat dipakai ({exc}). Memakai AI berbasis aturan.")
+    elif not demo:
+        notices.append("GEMINI_API_KEY belum diisi, jadi suasana diterjemahkan dengan AI berbasis aturan.")
 
-            ai = FallbackAI(GeminiClient(settings.gemini_api_key, settings.gemini_model), fallback_ai, notices)
-        except Exception as exc:
-            reason = "key tidak valid" if isinstance(exc, ProviderAuthError) else str(exc)
-            notices.append(f"Gemini belum bisa dipakai ({reason}), dipakai mode cadangan.")
-    return Providers(music=music, media=media, ai=ai, settings=settings, notices=notices)
+    # --- Deezer (tanpa key) ----------------------------------------------------
+    media: MediaProvider | None = None
+    status["Deezer"] = "Nonaktif (sampul placeholder)"
+    if not demo:
+        media, status["Deezer"] = media_factory(), "API asli"
 
-
-__all__ = ["FallbackAI", "Providers", "build_demo_providers", "get_providers", "make_key"]
+    return Providers(music=music, ai=ai, media=media, status=status, notices=notices)
