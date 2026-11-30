@@ -1,7 +1,3 @@
-"""Cek koneksi Gemini  -  NATALIA.   Jalankan:  python scripts/check_gemini.py
-
-Memanggil mood_to_tags("lagu belajar malam") satu kali. Nilai API key TIDAK pernah dicetak.
-"""
 from __future__ import annotations
 
 import sys

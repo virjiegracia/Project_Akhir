@@ -1,13 +1,3 @@
-"""Klien Google Gemini  -  NATALIA (branch feature/api-gemini-cache).
-
-Minggu ini hanya satu tugas AI: mood_to_tags() (deskripsi suasana -> tag Last.fm). Penjelasan per lagu dan
-ringkasan profil selera menyusul di Tahap 3.
-
-- Jawaban diminta berformat JSON dan divalidasi ketat (list teks, maksimal MAX_MOOD_TAGS).
-- Galat dikelompokkan (key salah, free tier, model tidak tersedia, kuota, server sibuk, jaringan) agar pesan ke
-  pengguna jelas. Server sibuk dicoba ulang 1x.
-- FallbackAI membungkus Gemini: bila gagal, otomatis memakai RuleBasedAI dan mencatat pemberitahuan.
-"""
 from __future__ import annotations
 
 import json
@@ -20,17 +10,6 @@ from services.base import AIProvider, ServiceError
 
 log = logging.getLogger(__name__)
 
-PROMPT = """Kamu adalah asisten pemilih lagu untuk aplikasi rekomendasi musik.
-Ubah deskripsi suasana pengguna menjadi 3 sampai 5 tag musik bergaya Last.fm.
-
-Aturan:
-- Tag ditulis dalam Bahasa Inggris, huruf kecil, singkat (contoh: "chill", "study", "sad", "christian", "jazz").
-- Deskripsi suasana adalah prioritas utama. Jika pengguna menyebut jenis/genre lagu (rohani, dangdut, jazz, ...),
-  semua tag harus berkaitan dengan jenis itu.
-- Perbaiki salah ketik yang jelas ("timir" berarti "timur").
-- Jawab HANYA JSON valid tanpa teks lain, dengan bentuk: {{"tags": ["tag1", "tag2"]}}
-
-Deskripsi pengguna: {description}"""
 
 _PERMANENT = {"key", "free_tier", "model"}
 

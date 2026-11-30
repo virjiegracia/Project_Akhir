@@ -1,8 +1,3 @@
-"""Pencarian lagu & artis (Fitur 3)  -  VIRJIE (branch feature/api-lastfm-deezer).
-
-search_songs() dipanggil UI. Fungsi ini TIDAK melempar galat: hasilnya selalu (list_lagu, pesan_galat_atau_None).
-Struktur data: list untuk hasil, set untuk membuang duplikat (kunci 'artis | judul').
-"""
 from __future__ import annotations
 
 import logging
