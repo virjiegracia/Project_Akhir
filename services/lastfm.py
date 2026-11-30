@@ -1,4 +1,4 @@
-<<<<<<< Updated upstream
+
 """Klien Last.fm API (https://www.last.fm/api).
 
 Fitur: requests.Session, timeout 10 detik, User-Agent "TuneMatch/1.0", throttle ±5 req/detik,
@@ -81,22 +81,12 @@ def as_list(value: Any) -> list:
         return value
     return [value]
 
-
 def _to_int(value: Any) -> int:
-=======
-"""Klien Last.fm API  -  VIRJIE (branch feature/api-lastfm-deezer).
-
-Mengimplementasikan MusicDataProvider memakai requests. Fitur penting:
-- pembatas laju (maks. ~5 panggilan/detik sesuai aturan Last.fm),
-- coba ulang 1x untuk galat sementara (HTTP 429/5xx, error Last.fm 8/11/16/29),
-- semua galat diubah menjadi ServiceError berpesan Bahasa Indonesia,
-- respons Last.fm yang berisi 1 item (dict, bukan list) ditangani oleh _as_list().
-"""
+    
 from __future__ import annotations
 
 import logging
 import time
-
 import requests
 
 from services.base import MusicDataProvider, ServiceError
@@ -124,27 +114,27 @@ def _dig(data, *keys):
 
 
 def _to_int(value) -> int:
->>>>>>> Stashed changes
     try:
         return int(float(value))
     except (TypeError, ValueError):
         return 0
 
 
-<<<<<<< Updated upstream
 def _to_float(value: Any) -> float:
     try:
         return float(value)
-=======
+
 def _to_float(value) -> float:
     try:
         return max(0.0, min(1.0, float(value)))
->>>>>>> Stashed changes
+
+def _to_float(value) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
     except (TypeError, ValueError):
         return 0.0
 
 
-<<<<<<< Updated upstream
 def _artist_name(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("name") or value.get("#text") or "")
@@ -216,20 +206,19 @@ def cached_request(key_fingerprint: str, method: str, params: tuple,
                    _api_key: str = "", _stats: dict | None = None) -> dict:
     """Versi ter-cache. Argumen berawalan '_' tidak dijadikan kunci cache (nilai key tidak di-hash)."""
     return raw_request(_api_key, method, dict(params), _stats)
-=======
+
 def _artist_name(raw) -> str:
     """Nama artis bisa berupa string (track.search) atau dict {"name": ...} (endpoint lain)."""
     if isinstance(raw, dict):
         return str(raw.get("name", "")).strip()
     return str(raw or "").strip()
->>>>>>> Stashed changes
+
 
 
 class LastFMClient(MusicDataProvider):
     name = "Last.fm"
     is_demo = False
 
-<<<<<<< Updated upstream
     def __init__(self, api_key: str, use_cache: bool = True) -> None:
         self._api_key = api_key
         self._fingerprint = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]
@@ -316,7 +305,7 @@ class LastFMClient(MusicDataProvider):
         return [{"title": str(t.get("name", "")), "artist": _artist_name(t.get("artist")),
                  "url": str(t.get("url", "")), "rank": _to_int((t.get("@attr") or {}).get("rank"))}
                 for t in items if isinstance(t, dict) and t.get("name")][:limit]
-=======
+
     def __init__(self, api_key: str, session: requests.Session | None = None, timeout: float = 10.0,
                  min_interval: float = 0.21, retry_wait: float = 1.5):
         if not api_key:
@@ -419,4 +408,3 @@ class LastFMClient(MusicDataProvider):
         items = _as_list(_dig(data, "tracks", "track"))
         return [{"title": t.get("name", "").strip(), "artist": _artist_name(t.get("artist"))}
                 for t in items if t.get("name") and _artist_name(t.get("artist"))]
->>>>>>> Stashed changes

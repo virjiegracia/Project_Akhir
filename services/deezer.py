@@ -1,4 +1,4 @@
-<<<<<<< Updated upstream
+
 """Klien Deezer Search API (tanpa key) untuk sampul album & pratinjau 30 detik.
 
 Endpoint: ``https://api.deezer.com/search?q=artist:"A" track:"T"``.
@@ -99,7 +99,7 @@ def _pick_best(items: list[dict], artist: str, title: str) -> dict | None:
         if artist_n and artist_n in normalize_text((item.get("artist") or {}).get("name")):
             return item
     return items[0]
-=======
+
 """Klien Deezer API (tanpa API key)  -  VIRJIE (branch feature/api-lastfm-deezer).
 
 Dipakai untuk sampul album, pratinjau audio 30 detik, dan durasi. Deezer hanya pelengkap tampilan, jadi semua
@@ -115,12 +115,10 @@ from services.base import MediaProvider
 
 log = logging.getLogger(__name__)
 SEARCH_URL = "https://api.deezer.com/search"
->>>>>>> Stashed changes
 
 
 class DeezerClient(MediaProvider):
     name = "Deezer"
-<<<<<<< Updated upstream
     is_demo = False
 
     def __init__(self, use_cache: bool = True, max_network_failures: int = 2) -> None:
@@ -171,7 +169,7 @@ class DeezerClient(MediaProvider):
             "duration": int(best.get("duration") or 0),
             "link": best.get("link") or "",
         }
-=======
+
 
     def __init__(self, session: requests.Session | None = None, timeout: float = 8.0):
         self.session = session or requests.Session()
@@ -197,4 +195,4 @@ class DeezerClient(MediaProvider):
         if not cover and not preview:
             return None
         return {"cover_url": cover, "preview_url": preview, "duration": int(track.get("duration") or 0)}
->>>>>>> Stashed changes
+
