@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 """Cek koneksi tiap API setelah key diisi di .env.
 
 Jalankan dari root proyek:   python scripts/check_api.py
@@ -7,10 +8,17 @@ Uji ringan:
   • Deezer   : search artist:"Bon Iver" track:"Holocene"
   • Gemini   : mood_to_tags("lagu belajar malam")
 Nilai API key TIDAK PERNAH dicetak.
+=======
+"""Cek koneksi Last.fm dan Deezer  -  VIRJIE.   Jalankan:  python scripts/check_api.py
+
+Mencetak tabel OK/GAGAL beserta saran perbaikan. Nilai API key TIDAK pernah dicetak.
+(Pengecekan Gemini ada di scripts/check_gemini.py milik Natalia.)
+>>>>>>> Stashed changes
 """
 from __future__ import annotations
 
 import sys
+<<<<<<< Updated upstream
 import time
 from pathlib import Path
 
@@ -136,3 +144,43 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+=======
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.config import get_setting  # noqa: E402
+from services.base import ServiceError  # noqa: E402
+from services.deezer import DeezerClient  # noqa: E402
+from services.lastfm import LastFMClient  # noqa: E402
+
+
+def check_lastfm() -> tuple[bool, str]:
+    key = get_setting("LASTFM_API_KEY")
+    if not key:
+        return False, "LASTFM_API_KEY kosong di .env (aplikasi akan memakai Mode Demo)."
+    try:
+        found = LastFMClient(key).search_tracks("Bon Iver Holocene", limit=3)
+    except ServiceError as exc:
+        return False, str(exc)
+    return (True, f"{len(found)} lagu ditemukan untuk 'Bon Iver Holocene'.") if found else \
+        (False, "Terhubung, tetapi pencarian tidak mengembalikan hasil.")
+
+
+def check_deezer() -> tuple[bool, str]:
+    media = DeezerClient().get_media("Holocene", "Bon Iver")
+    if media and (media["cover_url"] or media["preview_url"]):
+        return True, "Sampul/pratinjau ditemukan."
+    return False, "Tidak ada respons dari Deezer (periksa koneksi internet)."
+
+
+def main() -> int:
+    rows = [("Last.fm", *check_lastfm()), ("Deezer", *check_deezer())]
+    for name, ok, msg in rows:
+        print(f"{'OK   ' if ok else 'GAGAL'}  {name:<8} {msg}")
+    return 0 if all(ok for _, ok, _ in rows) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+>>>>>>> Stashed changes

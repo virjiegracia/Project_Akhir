@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 """Klien Last.fm API (https://www.last.fm/api).
 
 Fitur: requests.Session, timeout 10 detik, User-Agent "TuneMatch/1.0", throttle ±5 req/detik,
@@ -82,19 +83,68 @@ def as_list(value: Any) -> list:
 
 
 def _to_int(value: Any) -> int:
+=======
+"""Klien Last.fm API  -  VIRJIE (branch feature/api-lastfm-deezer).
+
+Mengimplementasikan MusicDataProvider memakai requests. Fitur penting:
+- pembatas laju (maks. ~5 panggilan/detik sesuai aturan Last.fm),
+- coba ulang 1x untuk galat sementara (HTTP 429/5xx, error Last.fm 8/11/16/29),
+- semua galat diubah menjadi ServiceError berpesan Bahasa Indonesia,
+- respons Last.fm yang berisi 1 item (dict, bukan list) ditangani oleh _as_list().
+"""
+from __future__ import annotations
+
+import logging
+import time
+
+import requests
+
+from services.base import MusicDataProvider, ServiceError
+
+log = logging.getLogger(__name__)
+
+BASE_URL = "https://ws.audioscrobbler.com/2.0/"
+RETRY_CODES = {8, 11, 16, 29}  # operasi gagal, layanan offline, sementara tidak tersedia, batas laju
+
+
+def _as_list(value) -> list:
+    """Last.fm mengirim dict (bukan list) bila hanya ada 1 item, dan string kosong bila tidak ada."""
+    if not value:
+        return []
+    return value if isinstance(value, list) else [value]
+
+
+def _dig(data, *keys):
+    """Telusuri dict bersarang dengan aman; berhenti (None) bila ada level yang bukan dict (mis. string kosong)."""
+    for key in keys:
+        if not isinstance(data, dict):
+            return None
+        data = data.get(key)
+    return data
+
+
+def _to_int(value) -> int:
+>>>>>>> Stashed changes
     try:
         return int(float(value))
     except (TypeError, ValueError):
         return 0
 
 
+<<<<<<< Updated upstream
 def _to_float(value: Any) -> float:
     try:
         return float(value)
+=======
+def _to_float(value) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
+>>>>>>> Stashed changes
     except (TypeError, ValueError):
         return 0.0
 
 
+<<<<<<< Updated upstream
 def _artist_name(value: Any) -> str:
     if isinstance(value, dict):
         return str(value.get("name") or value.get("#text") or "")
@@ -166,12 +216,20 @@ def cached_request(key_fingerprint: str, method: str, params: tuple,
                    _api_key: str = "", _stats: dict | None = None) -> dict:
     """Versi ter-cache. Argumen berawalan '_' tidak dijadikan kunci cache (nilai key tidak di-hash)."""
     return raw_request(_api_key, method, dict(params), _stats)
+=======
+def _artist_name(raw) -> str:
+    """Nama artis bisa berupa string (track.search) atau dict {"name": ...} (endpoint lain)."""
+    if isinstance(raw, dict):
+        return str(raw.get("name", "")).strip()
+    return str(raw or "").strip()
+>>>>>>> Stashed changes
 
 
 class LastFMClient(MusicDataProvider):
     name = "Last.fm"
     is_demo = False
 
+<<<<<<< Updated upstream
     def __init__(self, api_key: str, use_cache: bool = True) -> None:
         self._api_key = api_key
         self._fingerprint = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:12]
@@ -258,3 +316,107 @@ class LastFMClient(MusicDataProvider):
         return [{"title": str(t.get("name", "")), "artist": _artist_name(t.get("artist")),
                  "url": str(t.get("url", "")), "rank": _to_int((t.get("@attr") or {}).get("rank"))}
                 for t in items if isinstance(t, dict) and t.get("name")][:limit]
+=======
+    def __init__(self, api_key: str, session: requests.Session | None = None, timeout: float = 10.0,
+                 min_interval: float = 0.21, retry_wait: float = 1.5):
+        if not api_key:
+            raise ServiceError("API key Last.fm belum diisi.")
+        self.api_key = api_key
+        self.session = session or requests.Session()
+        self.timeout = timeout
+        self.min_interval = min_interval
+        self.retry_wait = retry_wait
+        self._last_call = 0.0
+
+    # ------------------------------------------------------------- HTTP --- #
+    def _throttle(self) -> None:
+        wait = self.min_interval - (time.monotonic() - self._last_call)
+        if wait > 0:
+            time.sleep(wait)
+        self._last_call = time.monotonic()
+
+    def _call(self, method: str, **params) -> dict:
+        """Satu panggilan API (dengan 1x coba ulang). Mengembalikan {} bila lagu/artis tidak ditemukan."""
+        query = {"method": method, "api_key": self.api_key, "format": "json", **params}
+        for attempt in (1, 2):
+            self._throttle()
+            try:
+                resp = self.session.get(BASE_URL, params=query, timeout=self.timeout)
+            except requests.Timeout as exc:
+                if attempt == 2:
+                    raise ServiceError("Last.fm tidak merespons (timeout). Coba lagi sebentar lagi.") from exc
+                time.sleep(self.retry_wait)
+                continue
+            except requests.RequestException as exc:
+                raise ServiceError("Tidak dapat terhubung ke Last.fm. Periksa koneksi internet.") from exc
+
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt == 1:
+                time.sleep(self.retry_wait)
+                continue
+            try:
+                data = resp.json()
+            except ValueError as exc:
+                raise ServiceError(f"Respons Last.fm tidak dapat dibaca (HTTP {resp.status_code}).") from exc
+
+            if not isinstance(data, dict):
+                raise ServiceError("Respons Last.fm tidak sesuai format yang diharapkan.")
+            code = data.get("error")
+            if code is None:
+                if resp.status_code >= 400:
+                    raise ServiceError(f"Last.fm menolak permintaan (HTTP {resp.status_code}).")
+                return data
+            code = _to_int(code)
+            if code in RETRY_CODES and attempt == 1:
+                time.sleep(self.retry_wait)
+                continue
+            if code == 6:  # parameter tidak valid / lagu atau artis tidak ditemukan
+                return {}
+            if code in (10, 26):
+                raise ServiceError("API key Last.fm tidak valid atau ditangguhkan.")
+            if code == 29:
+                raise ServiceError("Batas permintaan Last.fm tercapai. Tunggu sebentar lalu coba lagi.")
+            raise ServiceError(f"Last.fm mengembalikan galat {code}: {data.get('message', 'tidak diketahui')}")
+        return {}  # tidak tercapai, untuk kelengkapan
+
+    # ---------------------------------------------------------- endpoint --- #
+    def search_tracks(self, query: str, limit: int = 10) -> list[dict]:
+        data = self._call("track.search", track=query, limit=limit)
+        items = _as_list(_dig(data, "results", "trackmatches", "track"))
+        return [{"title": t.get("name", "").strip(), "artist": _artist_name(t.get("artist")),
+                 "listeners": _to_int(t.get("listeners"))}
+                for t in items if t.get("name") and _artist_name(t.get("artist"))]
+
+    def get_artist_top_tracks(self, artist: str, limit: int = 10) -> list[dict]:
+        data = self._call("artist.getTopTracks", artist=artist, limit=limit, autocorrect=1)
+        items = _as_list(_dig(data, "toptracks", "track"))
+        return [{"title": t.get("name", "").strip(), "artist": _artist_name(t.get("artist")) or artist,
+                 "listeners": _to_int(t.get("listeners"))} for t in items if t.get("name")]
+
+    def get_similar(self, title: str, artist: str, limit: int = 30) -> list[dict]:
+        data = self._call("track.getSimilar", track=title, artist=artist, limit=limit, autocorrect=1)
+        items = _as_list(_dig(data, "similartracks", "track"))
+        return [{"title": t.get("name", "").strip(), "artist": _artist_name(t.get("artist")),
+                 "match": _to_float(t.get("match"))}
+                for t in items if t.get("name") and _artist_name(t.get("artist"))]
+
+    def get_top_tags(self, title: str, artist: str, limit: int = 8) -> list[str]:
+        data = self._call("track.getTopTags", track=title, artist=artist, autocorrect=1)
+        items = _as_list(_dig(data, "toptags", "tag"))
+        tags = [str(t.get("name", "")).strip().lower() for t in items if t.get("name")]
+        return tags[:limit]
+
+    def get_track_info(self, title: str, artist: str) -> dict:
+        data = self._call("track.getInfo", track=title, artist=artist, autocorrect=1)
+        track = data.get("track")
+        if not track:
+            return {}
+        tags = [str(t.get("name", "")).strip().lower() for t in _as_list(_dig(track, "toptags", "tag"))]
+        return {"title": track.get("name", title).strip(), "artist": _artist_name(track.get("artist")) or artist,
+                "listeners": _to_int(track.get("listeners")), "tags": [t for t in tags if t]}
+
+    def get_tag_top_tracks(self, tag: str, limit: int = 20) -> list[dict]:
+        data = self._call("tag.getTopTracks", tag=tag, limit=limit)
+        items = _as_list(_dig(data, "tracks", "track"))
+        return [{"title": t.get("name", "").strip(), "artist": _artist_name(t.get("artist"))}
+                for t in items if t.get("name") and _artist_name(t.get("artist"))]
+>>>>>>> Stashed changes
