@@ -1,334 +1,202 @@
-"""TuneMatch - aplikasi rekomendasi lagu (Streamlit)."""
-import os
-from collections import Counter
+"""TuneMatch - Beranda: input suasana, lagu favorit (cari/manual/CSV), dan tombol rekomendasi.
 
-import pandas as pd
-import plotly.express as px
+Jalankan:  streamlit run app.py
+"""
+from __future__ import annotations
+
+import logging
+
 import streamlit as st
 
-<<<<<<< Updated upstream
-from tunematch.pages.algorithms import Stack, Queue, merge_sort, binary_search_prefix
-from tunematch.pages.api_clients import LastFM, Deezer, GeminiAI, APIError
-from tunematch.pages.exporter import to_excel_bytes, to_pdf_bytes
-from tunematch.pages.recommender import build_recommendations, song_key
+st.set_page_config(page_title="TuneMatch", layout="wide")
 
-try:
-    from dotenv import load_dotenv
-    load_dotenv()
-except ImportError:
-    pass
+from core.config import APP_TAGLINE, MAX_FAVORITES, SAMPLE_CSV_PATH, TOP_N_MAX, TOP_N_MIN  # noqa: E402
+from core.recommender import RecommendationError, Recommender  # noqa: E402
+from core.search import search_songs  # noqa: E402
+from core.validators import ValidationError, parse_favorites_csv, validate_song  # noqa: E402
+from ui import components, state  # noqa: E402
+from ui.sidebar import render_sidebar  # noqa: E402
 
-st.set_page_config(page_title="TuneMatch", page_icon="🎵", layout="wide")
-PAGES = ["Beranda", "Rekomendasi", "Playlist & Dashboard", "Tentang"]
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("tunematch")
+REC_PAGE = "pages/1_Rekomendasi.py"
 
 
-def secret(name, default=""):
+# ---------------------------------------------------------------- callback --- #
+def _sync_description() -> None:
+    st.session_state.description = st.session_state.get("_desc_widget", "")
+
+
+def _sync_top_n() -> None:
+    st.session_state.top_n = int(st.session_state.get("_topn_widget", st.session_state.top_n))
+
+
+def _run_search(query: str) -> None:
+    results, error = search_songs(st.session_state.providers, query)
+    st.session_state.search_results = results
+    st.session_state.search_error = error
+    st.session_state.last_query = query
+    state.push_history(query)
+
+
+def _submit_search() -> None:
+    _run_search(st.session_state.get("_search_widget", ""))
+
+
+def _add_manual() -> None:
+    title = st.session_state.get("_manual_title", "")
+    artist = st.session_state.get("_manual_artist", "")
     try:
-        return st.secrets[name]
-    except Exception:
-        return os.getenv(name, default)
-
-
-def init_state():
-    defaults = dict(favorites=[], search_results=[], recs=[], mood_tags=[], summary="",
-                    playlist=[], cache={}, undo=Stack(), queue=Queue(), now_playing=None,
-                    mood="", page="Beranda", report={})
-    for k, v in defaults.items():
-        st.session_state.setdefault(k, v)
-
-
-init_state()
-S = st.session_state
-lfm = LastFM(secret("LASTFM_API_KEY"), S.cache)
-deezer = Deezer(S.cache)
-ai = GeminiAI(secret("GEMINI_API_KEY"), secret("GEMINI_MODEL", "gemini-2.5-flash"))
-
-if "goto" in S:  # pindah halaman secara terprogram
-    S.page = S.pop("goto")
-page = st.sidebar.radio("Menu", PAGES, key="page")
-st.sidebar.title("🎵 TuneMatch")
-if not lfm.api_key:
-    st.sidebar.error("LASTFM_API_KEY belum diisi.")
-if not ai.enabled:
-    st.sidebar.warning("GEMINI_API_KEY belum diisi: fitur AI memakai mode sederhana.")
-
-
-def add_favorite(song):
-    if song_key(song["artist"], song["title"]) in {song_key(f["artist"], f["title"]) for f in S.favorites}:
-        return False
-    S.favorites.append({"title": song["title"], "artist": song["artist"]})
-    return True
-
-
-def add_to_playlist(rec):
-    if rec["key"] in {p["key"] for p in S.playlist}:
-        st.toast("Lagu sudah ada di playlist.")
-    else:
-        S.playlist.append(rec)
-        st.toast(f"Ditambahkan: {rec['title']}")
-
-
-# ---------------------------------------------------------------- Beranda
-=======
->>>>>>> Stashed changes
-def page_home():
-    st.title("Temukan Lagu yang Pas untuk Suasanamu")
-    st.caption("Ceritakan mood atau aktivitasmu, pilih lagu favorit, dapatkan rekomendasi.")
-
-    st.subheader("1. Ceritakan suasana hatimu")
-    st.text_area("Mood / aktivitas", key="mood", label_visibility="collapsed",
-                 placeholder="contoh: ingin lagu santai untuk belajar malam hari")
-
-<<<<<<< Updated upstream
-    st.subheader("2. Lagu / artis favorit")
-    c1, c2 = st.columns([5, 1], vertical_alignment="bottom")
-    q = c1.text_input("Cari lagu atau artis (Last.fm)", key="q")
-    if c2.button("Cari") and q.strip():
-        try:
-            S.search_results = lfm.search_tracks(q.strip())
-            if not S.search_results:
-                st.info("Tidak ada hasil.")
-        except APIError as e:
-            st.error(str(e))
-    if S.search_results:
-        opts = S.search_results
-        idx = st.selectbox("Hasil pencarian", range(len(opts)),
-                           format_func=lambda i: f"{opts[i]['title']} - {opts[i]['artist']}")
-        if st.button("➕ Tambah ke favorit"):
-            st.success("Ditambahkan.") if add_favorite(opts[idx]) else st.info("Sudah ada di daftar.")
-
-    up = st.file_uploader("Atau unggah CSV (kolom: judul, artis)", type="csv")
-    if up is not None and st.button("Impor CSV"):
-        try:
-            df = pd.read_csv(up)
-            df.columns = [c.strip().lower() for c in df.columns]
-            df = df.rename(columns={"title": "judul", "lagu": "judul", "artist": "artis"})
-            if not {"judul", "artis"} <= set(df.columns):
-                st.error("CSV harus memiliki kolom 'judul' dan 'artis'.")
-            else:
-                df = df.dropna(subset=["judul", "artis"])
-                n = sum(add_favorite({"title": str(r.judul).strip(), "artist": str(r.artis).strip()})
-                        for r in df.itertuples())
-                st.success(f"{n} lagu diimpor.")
-        except Exception as e:
-            st.error(f"Gagal membaca CSV: {e}")
-
-    if S.favorites:
-        st.dataframe(pd.DataFrame(S.favorites).rename(columns={"title": "Judul", "artist": "Artis"}),
-                     hide_index=True, use_container_width=True)
-        if st.button("Kosongkan favorit"):
-            S.favorites = []
-            st.rerun()
-
-    st.subheader("3. Jumlah rekomendasi")
-    n = st.slider("Jumlah", 5, 20, 10, label_visibility="collapsed")
-
-    if st.button("Cari Rekomendasi", type="primary"):
-        mood = S.mood.strip()
-        if not S.favorites and not mood:
-            st.warning("Isi deskripsi mood atau tambahkan minimal satu lagu favorit.")
-            return
-        try:
-            with st.spinner("Mencari rekomendasi..."):
-                S.mood_tags = ai.mood_to_tags(mood) if mood else []
-                S.recs = build_recommendations(lfm, S.favorites, S.mood_tags, n)
-                if not S.recs:
-                    st.warning("Tidak ada kandidat ditemukan. Coba tambah lagu favorit atau ubah deskripsi.")
-                    return
-                S.summary, expl = ai.explain(mood, S.favorites, S.recs)
-                for r, e in zip(S.recs, expl):
-                    r["explanation"] = e
-                S.report = {}
-        except APIError as e:
-            st.error(str(e))
-            return
-        S.goto = "Rekomendasi"
-        st.rerun()
-
-
-# ------------------------------------------------------------- Rekomendasi
-def page_recs():
-    st.title("Hasil Rekomendasi")
-    if not S.recs:
-        st.info("Belum ada rekomendasi. Mulai dari halaman Beranda.")
+        title, artist = validate_song(title, artist)
+    except ValidationError as exc:
+        state.flash(str(exc), "warning")
         return
-    if S.summary:
-        st.info(S.summary)
-    if S.mood_tags:
-        st.caption("Tag dari mood: " + ", ".join(S.mood_tags))
-    if ai.last_error:
-        st.caption("Catatan AI: sebagian fitur AI gagal dan memakai mode sederhana.")
-
-    genres = ["Semua"] + sorted({r["genre"] for r in S.recs})
-    c1, c2, c3 = st.columns(3)
-    genre = c1.selectbox("Genre", genres)
-    sort_by = c2.selectbox("Urutkan", ["Kemiripan", "Popularitas", "Judul (A-Z)"])
-    search = c3.text_input("Cari judul (awalan)").strip().lower()
-
-    items = [r for r in S.recs if genre == "Semua" or r["genre"] == genre]
-    if sort_by == "Kemiripan":
-        items = merge_sort(items, key=lambda r: r["score"], reverse=True)
-    elif sort_by == "Popularitas":
-        items = merge_sort(items, key=lambda r: r["playcount"], reverse=True)
-    else:
-        items = merge_sort(items, key=lambda r: r["title"].lower())
-    if search:  # binary search pada list yang terurut menurut judul
-        by_title = merge_sort(items, key=lambda r: r["title"].lower())
-        items = binary_search_prefix(by_title, search, key=lambda r: r["title"].lower())
-
-    if not items:
-        st.warning("Tidak ada lagu yang cocok dengan filter.")
-    for i, r in enumerate(items, 1):
-        info = deezer.lookup(r["artist"], r["title"])
-        with st.container(border=True):
-            a, b, c = st.columns([1, 5, 1.4])
-            if info.get("cover"):
-                a.image(info["cover"])
-            b.markdown(f"**{i}. {r['title']}** - {r['artist']}")
-            b.caption(f"Tag: {', '.join(r['tags'][:4]) or '-'}  |  Kemiripan: {r['score']*100:.0f}%  |  "
-                      f"Pendengar: {r['playcount']:,}")
-            b.write(r["explanation"])
-            if info.get("preview"):
-                b.audio(info["preview"])
-            if c.button("➕ Playlist", key=f"add_{r['key']}"):
-                add_to_playlist(r)
+    state.add_favorite({"title": title, "artist": artist, "source": "manual"})
+    st.session_state["_manual_title"] = ""
+    st.session_state["_manual_artist"] = ""
 
 
-# ------------------------------------------------------ Playlist & Dashboard
-def page_dash():
-    st.title("Playlist & Dashboard")
-    left, right = st.columns([1, 1.2])
+# ---------------------------------------------------------------- bagian --- #
+def _section_mood() -> None:
+    st.subheader("Suasana")
+    # Isi ulang nilai widget hanya bila key-nya hilang (Streamlit menghapusnya saat pindah halaman).
+    if "_desc_widget" not in st.session_state:
+        st.session_state["_desc_widget"] = st.session_state.description
+    st.text_area(
+        "Lagi ngapain, atau lagi pengin suasana seperti apa?", key="_desc_widget", on_change=_sync_description,
+        height=100, max_chars=500, placeholder="mis. lagu untuk belajar malam hari yang tenang",
+        help="Boleh dikosongkan kalau sudah ada lagu favorit.")
 
-    with left:
-        st.subheader("Playlist Saya")
-        if not S.playlist:
-            st.caption("Playlist kosong.")
-        for i, s in enumerate(S.playlist):
-            a, b, c = st.columns([6, 1, 1])
-            a.write(f"{i+1}. {s['title']} - {s['artist']}")
-            if b.button("🗑", key=f"del_{s['key']}", help="Hapus"):
-                S.undo.push((i, S.playlist.pop(i)))  # stack
-                st.rerun()
-            if c.button("⏭", key=f"q_{s['key']}", help="Masukkan antrean"):
-                S.queue.enqueue(s)  # queue
-                st.toast("Masuk antrean.")
-        if st.button(f"↩ Undo hapus ({len(S.undo)})", disabled=len(S.undo) == 0):
-            pos, song = S.undo.pop()
-            S.playlist.insert(min(pos, len(S.playlist)), song)
-            st.rerun()
 
-        st.subheader("Antrean Putar")
-        if S.now_playing:
-            st.success(f"Sedang diputar: {S.now_playing['title']} - {S.now_playing['artist']}")
-        for i, s in enumerate(S.queue.items(), 1):
-            st.write(f"{i}. {s['title']} - {s['artist']}")
-        if st.button("▶ Putar berikutnya", disabled=len(S.queue) == 0):
-            S.now_playing = S.queue.dequeue()
-            st.rerun()
+def _section_top_n() -> None:
+    st.subheader("Jumlah rekomendasi")
+    if "_topn_widget" not in st.session_state:
+        st.session_state["_topn_widget"] = st.session_state.top_n
+    st.slider("Top-N", min_value=TOP_N_MIN, max_value=TOP_N_MAX, key="_topn_widget", on_change=_sync_top_n,
+              label_visibility="collapsed")
 
-    with right:
-        st.subheader("Dashboard")
-        if not S.recs:
-            st.info("Dashboard tampil setelah ada rekomendasi.")
+
+def _section_search() -> None:
+    ss = st.session_state
+    with st.form("search_form", clear_on_submit=False, border=False):
+        c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
+        c1.text_input("Cari lagu atau artis", key="_search_widget", placeholder="mis. Bon Iver Holocene")
+        c2.form_submit_button("Cari", on_click=_submit_search)
+    if not ss.history.is_empty():
+        hist = ss.history.to_list()
+        st.caption("Pencarian terakhir")
+        cols = st.columns(len(hist))
+        for i, (col, query) in enumerate(zip(cols, hist)):
+            col.button(query, key=f"hist_{i}_{query}", on_click=_run_search, args=(query,))
+    if ss.search_error:
+        st.warning(ss.search_error)
+    for i, song in enumerate(ss.search_results):
+        c1, c2 = st.columns([5, 1], vertical_alignment="center")
+        listeners = f" ({song['listeners']:,} listeners)".replace(",", ".") if song.get("listeners") else ""
+        c1.markdown(f"**{song['title']}**, {song['artist']}{listeners}")
+        c2.button("Tambah", key=f"add_{i}_{song['key']}", on_click=state.add_favorite, args=(song,))
+
+
+def _section_manual() -> None:
+    with st.expander("Tambah manual"):
+        c1, c2, c3 = st.columns([3, 3, 1], vertical_alignment="bottom")
+        c1.text_input("Judul", key="_manual_title")
+        c2.text_input("Artis", key="_manual_artist")
+        c3.button("Tambah", key="manual_add", on_click=_add_manual)
+
+
+def _section_csv() -> None:
+    ss = st.session_state
+    with st.expander("Unggah CSV"):
+        st.caption(f"Kolom `judul,artis` atau `title,artist`, maksimal {MAX_FAVORITES} lagu.")
+        st.download_button("Unduh contoh CSV", data=SAMPLE_CSV_PATH.read_bytes(),
+                           file_name="contoh_favorit_tunematch.csv", mime="text/csv")
+        uploaded = st.file_uploader("File CSV", type=["csv"], key="csv_upload")
+        if uploaded is not None:
+            signature = (uploaded.name, uploaded.size, getattr(uploaded, "file_id", ""))
+            if signature != ss.processed_upload:
+                result = parse_favorites_csv(uploaded.getvalue(), existing_keys=ss.favorites.keys())
+                added = 0
+                for song in result.valid:
+                    ok, _ = ss.favorites.add(song)
+                    added += int(ok)
+                ss.csv_report = {"added": added, "rejected": result.rejected, "error": result.error,
+                                 "name": uploaded.name}
+                ss.processed_upload = signature
+        report = ss.csv_report
+        if report:
+            if report["error"]:
+                st.error(f"{report['name']}: {report['error']}")
+            else:
+                st.success(f"{report['added']} lagu dari {report['name']} ditambahkan.")
+            if report["rejected"]:
+                st.warning(f"{len(report['rejected'])} baris ditolak:")
+                components.dataframe([{"Baris": r["row"], "Alasan": r["reason"], "Isi": r["raw"]}
+                                      for r in report["rejected"]])
+
+
+def _section_favorites() -> None:
+    favorites = st.session_state.favorites
+    st.markdown(f"**Daftar favorit ({len(favorites)}/{MAX_FAVORITES})**")
+    if not len(favorites):
+        st.caption("Belum ada. Cari lagu, tambah manual, atau unggah CSV.")
+        return
+    for i, song in enumerate(favorites.items):
+        c1, c2 = st.columns([6, 1], vertical_alignment="center")
+        c1.markdown(f"{i + 1}. **{song['title']}**, {song['artist']}")
+        c2.button("Hapus", key=f"del_fav_{song['key']}", on_click=state.remove_favorite, args=(i,))
+
+
+def _run_recommendation() -> None:
+    ss = st.session_state
+    recommender = Recommender(ss.providers, cache=ss.song_cache)
+    with st.status("Mencari rekomendasi...", expanded=True) as status:
+        bar = st.progress(0.0, text="Mulai...")
+        try:
+            results, meta = recommender.recommend(ss.description, favorites=ss.favorites.items, top_n=ss.top_n,
+                                                  progress_cb=lambda f, t: bar.progress(f, text=t))
+        except ValidationError as exc:
+            status.update(label="Input belum lengkap", state="error")
+            st.warning(str(exc))
             return
-        df = pd.DataFrame([{"label": f"{r['title']} - {r['artist']}", "skor": r["score"] * 100,
-                            "genre": r["genre"], "pendengar": r["playcount"]} for r in S.recs])
-        top = df.sort_values("skor").tail(10)
-        st.plotly_chart(px.bar(top, x="skor", y="label", orientation="h",
-                               title="Skor kemiripan Top-10 (%)"), use_container_width=True)
-        cnt = Counter(df["genre"])
-        st.plotly_chart(px.pie(names=list(cnt.keys()), values=list(cnt.values()), hole=0.5,
-                               title="Distribusi genre"), use_container_width=True)
-        st.plotly_chart(px.scatter(df, x="pendengar", y="skor", hover_name="label", log_x=True,
-                                   title="Popularitas vs kemiripan"), use_container_width=True)
-
-        st.subheader("Ekspor laporan")
-        if st.button("Siapkan laporan"):
-            with st.spinner("Membuat laporan..."):
-                S.report = {"pdf": to_pdf_bytes(S.recs, S.mood, S.favorites, S.summary),
-                            "xlsx": to_excel_bytes(S.recs, S.mood, S.favorites, S.summary)}
-        if S.report:
-            d1, d2 = st.columns(2)
-            d1.download_button("⬇ Unduh PDF", S.report["pdf"], "laporan_tunematch.pdf", "application/pdf")
-            d2.download_button("⬇ Unduh Excel", S.report["xlsx"], "laporan_tunematch.xlsx",
-                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        except RecommendationError as exc:
+            status.update(label="Belum ada rekomendasi", state="error")
+            st.warning(str(exc))
+            return
+        except Exception:
+            log.exception("Pipeline rekomendasi gagal")
+            status.update(label="Gagal", state="error")
+            st.error("Terjadi kesalahan saat mencari rekomendasi. Coba lagi sebentar lagi.")
+            return
+        status.update(label=f"{len(results)} lagu ditemukan ({meta['elapsed']} detik)", state="complete")
+    state.store_results(results, meta)
+    st.switch_page(REC_PAGE)
 
 
-def page_about():
-    st.title("Tentang TuneMatch")
-    st.write("Proyek Besar Praktikum Algoritma dan Struktur Data. Data lagu dari Last.fm, "
-             "cover dan pratinjau dari Deezer, penjelasan oleh Google Gemini.")
-    st.markdown("- **Dictionary**: cache API dan penggabungan kandidat\n- **Set**: membuang duplikat dan tag\n"
-                "- **List**: favorit, hasil, playlist\n- **Stack**: Undo playlist\n- **Queue**: antrean putar\n"
-                "- **Merge sort**: pengurutan hasil\n- **Binary search**: pencarian judul\n"
-                "- **Skor**: 0,5 x match + 0,3 x Jaccard tag + 0,2 x popularitas")
+def main() -> None:
+    state.init_state()
+    components.inject_css()
+    render_sidebar()
+    state.show_flash()
+
+    st.title("TuneMatch")
+    st.caption(APP_TAGLINE)
+    components.show_notices(st.session_state.providers.drain_notices())
+
+    left, right = st.columns([1, 1], gap="large")
+    with left:
+        _section_mood()
+        _section_top_n()
+        if st.button("Cari rekomendasi", key="btn_recommend", type="primary"):
+            _run_recommendation()
+        if st.session_state.results:
+            st.page_link(REC_PAGE, label="Lihat hasil terakhir")
+    with right:
+        st.subheader("Lagu favorit")
+        _section_search()
+        _section_manual()
+        _section_csv()
+        _section_favorites()
 
 
-{"Beranda": page_home, "Rekomendasi": page_recs,
- "Playlist & Dashboard": page_dash, "Tentang": page_about}[page]()
-=======
-    # st.subheader("2. Lagu / artis favorit")
-    # c1, c2 = st.columns([5, 1], vertical_alignment="bottom")
-    # q = c1.text_input("Cari lagu atau artis (Last.fm)", key="q")
-    # if c2.button("Cari") and q.strip():
-    #     try:
-    #         S.search_results = lfm.search_tracks(q.strip())
-    #         if not S.search_results:
-    #             st.info("Tidak ada hasil.")
-    #     except APIError as e:
-    #         st.error(str(e))
-    # if S.search_results:
-    #     opts = S.search_results
-    #     idx = st.selectbox("Hasil pencarian", range(len(opts)),
-    #                        format_func=lambda i: f"{opts[i]['title']} - {opts[i]['artist']}")
-    #     if st.button("➕ Tambah ke favorit"):
-    #         st.success("Ditambahkan.") if add_favorite(opts[idx]) else st.info("Sudah ada di daftar.")
-
-    # up = st.file_uploader("Atau unggah CSV (kolom: judul, artis)", type="csv")
-    # if up is not None and st.button("Impor CSV"):
-    #     try:
-    #         df = pd.read_csv(up)
-    #         df.columns = [c.strip().lower() for c in df.columns]
-    #         df = df.rename(columns={"title": "judul", "lagu": "judul", "artist": "artis"})
-    #         if not {"judul", "artis"} <= set(df.columns):
-    #             st.error("CSV harus memiliki kolom 'judul' dan 'artis'.")
-    #         else:
-    #             df = df.dropna(subset=["judul", "artis"])
-    #             n = sum(add_favorite({"title": str(r.judul).strip(), "artist": str(r.artis).strip()})
-    #                     for r in df.itertuples())
-    #             st.success(f"{n} lagu diimpor.")
-    #     except Exception as e:
-    #         st.error(f"Gagal membaca CSV: {e}")
-
-    # if S.favorites:
-    #     st.dataframe(pd.DataFrame(S.favorites).rename(columns={"title": "Judul", "artist": "Artis"}),
-    #                  hide_index=True, use_container_width=True)
-    #     if st.button("Kosongkan favorit"):
-    #         S.favorites = []
-    #         st.rerun()
-
-    # st.subheader("3. Jumlah rekomendasi")
-    # n = st.slider("Jumlah", 5, 20, 10, label_visibility="collapsed")
-
-    # if st.button("Cari Rekomendasi", type="primary"):
-    #     mood = S.mood.strip()
-    #     if not S.favorites and not mood:
-    #         st.warning("Isi deskripsi mood atau tambahkan minimal satu lagu favorit.")
-    #         return
-    #     try:
-    #         with st.spinner("Mencari rekomendasi..."):
-    #             S.mood_tags = ai.mood_to_tags(mood) if mood else []
-    #             S.recs = build_recommendations(lfm, S.favorites, S.mood_tags, n)
-    #             if not S.recs:
-    #                 st.warning("Tidak ada kandidat ditemukan. Coba tambah lagu favorit atau ubah deskripsi.")
-    #                 return
-    #             S.summary, expl = ai.explain(mood, S.favorites, S.recs)
-    #             for r, e in zip(S.recs, expl):
-    #                 r["explanation"] = e
-    #             S.report = {}
-    #     except APIError as e:
-    #         st.error(str(e))
-    #         return
-    #     S.goto = "Rekomendasi"
-    #     st.rerun()
->>>>>>> Stashed changes
+components.run_page(main)
