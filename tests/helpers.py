@@ -56,12 +56,23 @@ class StubMusic(MusicDataProvider):
 
 
 class StubAI(AIProvider):
-    def __init__(self, tags=None, error=None): self.tags, self.error = tags or [], error
+    """mood_to_tags + explain palsu. explain_map: {key: teks}; None = jelaskan semua lagu dengan 'alasan <judul>'."""
+    def __init__(self, tags=None, error=None, explain_map=None, explain_error=None):
+        self.tags, self.error, self.explain_map, self.explain_error = tags or [], error, explain_map, explain_error
+        self.explain_calls = []
 
     def mood_to_tags(self, description):
         if self.error:
             raise self.error
         return {"tags": list(self.tags)}
+
+    def explain(self, context, songs):
+        self.explain_calls.append((context, songs))
+        if self.explain_error:
+            raise self.explain_error
+        if self.explain_map is None:
+            return {s["key"]: {"text": f"alasan {s['title']}", "source": "stub"} for s in songs}
+        return {k: v for k, v in self.explain_map.items()}
 
 
 class StubMedia(MediaProvider):
