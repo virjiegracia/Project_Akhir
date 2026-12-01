@@ -12,7 +12,8 @@ Alur:
  7. Ambil detail lagu (track.getInfo, cache-first): listeners + tag
  8. Saring sesuai tag suasana (bila ada)
  9. Skor 0,5/0,3/0,2 -> merge_sort menurun -> Top-N
-10. Sampul & pratinjau dari Deezer (opsional, boleh gagal)
+10. Penjelasan AI untuk semua lagu Top-N dalam SATU panggilan (opsional, boleh gagal)  -> song["reason"]
+11. Sampul & pratinjau dari Deezer (opsional, boleh gagal)
 """
 from __future__ import annotations
 
@@ -79,6 +80,43 @@ class Recommender:
             raise ValidationError(f"Jumlah rekomendasi harus antara {TOP_N_MIN} dan {TOP_N_MAX}.")
         return description
 
+    def _explain(self, results: list[dict], description: str, mood_tags: list[str], favorites: list[dict],
+                 reference_tags: set[str], similar_from: dict[str, list[str]], notices: list[str]) -> int:
+        """Isi song["reason"] / song["reason_source"]. Kegagalan AI tidak boleh menggagalkan rekomendasi:
+        lagu tetap tampil tanpa penjelasan. Mengembalikan jumlah lagu yang berhasil dijelaskan."""
+        for song in results:
+            song["reason"] = song["reason_source"] = None
+        explain = getattr(self.ai, "explain", None)
+        if explain is None:
+            return 0
+        payload = []
+        for song in results:
+            shared: list[str] = []
+            for tag in song["tags"]:                       # urutan tag lagu dipertahankan, tanpa duplikat
+                if tag in reference_tags and tag not in shared:
+                    shared.append(tag)
+            payload.append({"key": song["key"], "title": song["title"], "artist": song["artist"],
+                            "tags": song["tags"][:6], "similar_to": similar_from.get(song["key"], [])[:3],
+                            "shared_tags": shared[:4], "score": round(song["score"], 3)})
+        context = {"description": description, "mood_tags": mood_tags, "favorites": [f["title"] for f in favorites]}
+        try:
+            explained = explain(context, payload) or {}
+        except ServiceError as exc:
+            notices.append(f"Penjelasan AI tidak tersedia ({exc}).")
+            return 0
+        except Exception:
+            log.exception("Penjelasan AI gagal")
+            notices.append("Penjelasan AI tidak tersedia karena kesalahan tak terduga.")
+            return 0
+        count = 0
+        for song in results:
+            item = explained.get(song["key"])
+            text = item.get("text") if isinstance(item, dict) else None
+            if isinstance(text, str) and text.strip():
+                song["reason"], song["reason_source"] = text.strip(), item.get("source") or "ai"
+                count += 1
+        return count
+
     # -------------------------------------------------------------- utama --- #
     def recommend(self, description: str, favorites: list[dict], top_n: int = 10,
                   progress_cb: ProgressCb | None = None) -> tuple[list[dict], dict]:
@@ -97,6 +135,7 @@ class Recommender:
         favorite_tags: set[str] = set()
         candidates: dict[str, dict] = {}            # dictionary: kunci -> data dasar kandidat
         similar_score_sum: dict[str, float] = {}
+        similar_from: dict[str, list[str]] = {}     # kunci kandidat -> judul favorit yang memuatnya (bukti penjelasan)
         tag_hits: dict[str, int] = {}
         for i, fav in enumerate(favorites):
             progress(0.30 * i / len(favorites), f"Mengambil lagu mirip: {fav['title']}")
@@ -111,6 +150,7 @@ class Recommender:
                 smap[k] = float(s.get("match", 0.0))
                 candidates.setdefault(k, {"title": s["title"], "artist": s["artist"]})
                 similar_score_sum[k] = similar_score_sum.get(k, 0.0) + smap[k]
+                similar_from.setdefault(k, []).append(fav["title"])
             similar_maps.append(smap)
 
         # 3. suasana -> tag --------------------------------------------------------------------
@@ -170,12 +210,17 @@ class Recommender:
 
         # 9. skor + merge sort + Top-N --------------------------------------------------------------
         progress(0.88, "Menghitung skor...")
-        scored = score_candidates(detailed, similar_maps, favorite_tags | set(mood_tags))
+        reference_tags = favorite_tags | set(mood_tags)
+        scored = score_candidates(detailed, similar_maps, reference_tags)
         results = merge_sort(scored, key=lambda c: c["score"], reverse=True)[:top_n]
 
-        # 10. sampul & pratinjau (opsional) ----------------------------------------------------------
+        # 10. penjelasan AI (satu panggilan untuk semua lagu) ---------------------------------------
+        progress(0.90, "Menulis penjelasan...")
+        explained = self._explain(results, description, mood_tags, favorites, reference_tags, similar_from, notices)
+
+        # 11. sampul & pratinjau (opsional) ----------------------------------------------------------
         for i, song in enumerate(results):
-            progress(0.90 + 0.09 * i / len(results), f"Mengambil sampul ({i + 1}/{len(results)})")
+            progress(0.93 + 0.06 * i / len(results), f"Mengambil sampul ({i + 1}/{len(results)})")
             media = None
             if self.media is not None:
                 media = self._cached(song["key"], "media", lambda s=song: self.media.get_media(s["title"], s["artist"]))
@@ -185,5 +230,5 @@ class Recommender:
         progress(1.0, "Selesai")
         meta = {"elapsed": round(time.perf_counter() - started, 2), "description": description,
                 "mood_tags": mood_tags, "n_favorites": len(favorites), "n_candidates": len(candidate_keys),
-                "api_calls": self._api_calls, "cache_hits": self.cache.stats()["hits"] - hits_before, "notices": notices}
+                "n_explained": explained, "api_calls": self._api_calls, "cache_hits": self.cache.stats()["hits"] - hits_before, "notices": notices}
         return results, meta
