@@ -9,6 +9,15 @@ from ui import components, state  # noqa: E402
 from ui.sidebar import render_sidebar  # noqa: E402
 
 HOME_PAGE = "app.py"
+SOURCE_LABEL = {"gemini": "Gemini", "rule": "berbasis aturan"}
+
+
+def _reason_box(song: dict) -> None:
+    """Kotak 'Penjelasan AI (sumber): ...' sesuai wireframe proposal. Dilewati bila lagu tidak punya penjelasan."""
+    reason = song.get("reason")
+    if reason:
+        label = SOURCE_LABEL.get(song.get("reason_source"), "AI")
+        st.info(f"**Penjelasan AI ({label}):** {reason}")
 
 
 def _song_card(rank: int, song: dict) -> None:
@@ -20,6 +29,7 @@ def _song_card(rank: int, song: dict) -> None:
             st.markdown(f"**{rank}. {song['title']}**, {song['artist']}")
             if song.get("tags"):
                 st.markdown(f"<div class='tm-tags'>{', '.join(song['tags'][:5])}</div>", unsafe_allow_html=True)
+            _reason_box(song)
             if song.get("preview_url"):
                 st.audio(song["preview_url"])
         with c_score:
@@ -53,10 +63,16 @@ def main() -> None:
                f"{meta.get('elapsed', '?')} detik, {meta.get('api_calls', 0)} panggilan API baru.")
     if meta.get("mood_tags"):
         st.markdown("**Tag suasana:** " + ", ".join(meta["mood_tags"]))
+    sources = {song.get("reason_source") for song in ss.results if song.get("reason")}
+    if sources == {"rule"}:
+        st.caption("Penjelasan dibuat oleh AI berbasis aturan (Gemini tidak aktif atau sedang gagal).")
+    elif not sources:
+        st.caption("Penjelasan AI tidak tersedia untuk hasil ini.")
     components.show_notices(meta.get("notices", []))
     for rank, song in enumerate(ss.results, start=1):
         _song_card(rank, song)
     st.page_link(HOME_PAGE, label="Kembali ke Beranda")
+
 
 
 components.run_page(main)
