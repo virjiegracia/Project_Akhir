@@ -44,7 +44,6 @@ def _song_card(rank: int, song: dict) -> None:
             if song.get("listeners"):
                 st.caption(f"{song['listeners']:,} pendengar di Last.fm".replace(",", "."))
 
-
 def main() -> None:
     state.init_state()
     components.inject_css()
