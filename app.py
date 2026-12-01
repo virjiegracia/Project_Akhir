@@ -4,10 +4,10 @@ import inspect
 import streamlit as st
 
 from core.search import cari_lagu, cocokkan_banyak
-from ui import suasana
-from modul.csv_lagu import MAKS_BARIS, CSVTidakValid, baca_csv
+from core import suasana
+from core.csv_lagu import MAKS_BARIS, CSVTidakValid, baca_csv
 from ui.gaya import CSS
-from modul.rekomendasi import buat_rekomendasi
+from core.rekomendasi import buat_rekomendasi
 from services import deezer as dz
 
 st.set_page_config(page_title="TuneMatch", layout="wide", initial_sidebar_state="expanded")
