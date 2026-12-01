@@ -1,8 +1,8 @@
 import random
 
-from modul.cache import buat_kunci
-from modul.rekomendasi import _gabung_kandidat, _pilih_beragam, teks_sumber
-from modul.struktur_data import jaccard, merge_sort
+from core.cache import buat_kunci
+from core.rekomendasi import _gabung_kandidat, _pilih_beragam, teks_sumber
+from core.struktur_data import jaccard, merge_sort
 
 
 def lagu(id_lagu, judul, artis, popularitas=0):
