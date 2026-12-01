@@ -4,7 +4,7 @@ from collections import deque
 
 import requests
 
-from modul.cache import CacheAPI, buat_kunci
+from core.cache import CacheAPI, buat_kunci
 
 ALAMAT_DASAR = "https://api.deezer.com"
 UMUR_CACHE = 1800
