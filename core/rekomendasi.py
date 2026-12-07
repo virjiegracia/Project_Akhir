@@ -1,17 +1,26 @@
+import math
 from concurrent.futures import ThreadPoolExecutor
 
 from services import deezer as dz
+from services import gemini as gm
 
 from . import bahasa as bh
+from . import era as er
 from .cache import CacheLagu
+from .search import cocokkan_banyak
 from .struktur_data import jaccard, merge_sort
 
 BOBOT_MUNCUL = 0.5
 BOBOT_TAG = 0.3
 BOBOT_POPULARITAS = 0.2
+BOBOT_ERA_MUNCUL = 0.4
+BOBOT_ERA_TAG = 0.2
+BOBOT_ERA_POPULARITAS = 0.1
+BOBOT_ERA = 0.3
 MAKS_ARTIS_SUMBER = 6
 MAKS_ARTIS_TERKAIT = 2
 MAKS_PER_ARTIS = 2
+KELIPATAN_AI = 1.5  # Gemini diminta lebih banyak karena sebagian lagunya bisa tidak ditemukan di Deezer
 
 
 def _jalankan(tugas, pekerja=6):
@@ -50,11 +59,32 @@ def _kata_kunci_sumber(tag):
     kata = list(tag.get("kata_kunci", []))[:2]
     permintaan = tag.get("bahasa", "")
     mood = (tag.get("mood") or [""])[0]
-    if permintaan == "indonesia" and not any("indo" in k.lower() for k in kata):
-        kata.append(f"lagu indonesia {mood}".strip())
-    elif permintaan == "asing" and not any(bh.minta_bahasa(k) == "asing" for k in kata):
-        kata.append(f"lagu barat {mood}".strip())
-    return kata[:3]
+    kata_era = er.kata_kunci_era(tag, mood)
+    for tambahan in tag.get("kueri_tambahan", []):
+        if tambahan not in kata:
+            kata.append(tambahan)
+    if permintaan:
+        asal = "indonesia" if permintaan == "indonesia" else "barat"
+        # kata "indonesia" dari ketikan pengguna tidak boleh membuat query khusus bahasa terlewat
+        dasar = f"lagu {asal} {mood}".strip()
+        if dasar not in kata:
+            kata.append(dasar)
+        if kata_era:
+            gabungan = f"{kata_era} {asal}".strip()
+            if gabungan not in kata:
+                kata.append(gabungan)
+            if tag.get("era") == er.ERA_BARU and not tag.get("tahun_min"):
+                kata.append(f"hits {asal} {er.tahun_sekarang()}")
+        return kata[:7]
+    if kata_era and kata_era not in kata:
+        kata.append(kata_era)
+    return kata[:5]
+
+
+def _bobot(tag):
+    if tag.get("era"):
+        return BOBOT_ERA_MUNCUL, BOBOT_ERA_TAG, BOBOT_ERA_POPULARITAS, BOBOT_ERA
+    return BOBOT_MUNCUL, BOBOT_TAG, BOBOT_POPULARITAS, 0.0
 
 
 def _kumpulkan_sumber(favorit, tag):
@@ -66,7 +96,7 @@ def _kumpulkan_sumber(favorit, tag):
         label.append(("terkait", nama))
     for kata in _kata_kunci_sumber(tag):
         tugas.append((dz.cari_playlist, (kata,)))
-        label.append(("playlist", kata))
+        label.append(("playlist_era" if er.query_era(kata) else "playlist", kata))
     hasil, gagal = _jalankan(tugas)
 
     sumber = []
@@ -81,9 +111,9 @@ def _kumpulkan_sumber(favorit, tag):
                 tugas_lanjut.append((dz.lagu_teratas, (artis_id, 5)))
                 label_lanjut.append(("terkait", nama))
         else:
-            for playlist in _pilih_playlist(isi, 2 if tag.get("bahasa") else 1):
+            for playlist in _pilih_playlist(isi, 3 if (tag.get("bahasa") and tag.get("era")) else 2 if (tag.get("bahasa") or tag.get("era")) else 1):
                 tugas_lanjut.append((dz.lagu_playlist, (playlist["id"], 50)))
-                label_lanjut.append(("playlist", nama))
+                label_lanjut.append((jenis, nama))
     hasil_lanjut, gagal_lanjut = _jalankan(tugas_lanjut)
     for (jenis, nama), isi in zip(label_lanjut, hasil_lanjut):
         if isi:
@@ -93,6 +123,47 @@ def _kumpulkan_sumber(favorit, tag):
     if total and gagal + gagal_lanjut == total:
         raise dz.DeezerError(dz.PESAN_GAGAL)
     return sumber
+
+
+def _lagu_ai(teks, favorit, jumlah):
+    """Lagu pilihan Gemini yang lolos dua penjaga, urutannya tetap seperti pilihan Gemini. Mengembalikan (lagu, ringkasan)."""
+    pilihan = gm.rekomendasi_lagu(teks, favorit, math.ceil(jumlah * KELIPATAN_AI))
+    # penjaga 1: tema lirik harus sesuai suasana pengguna
+    sesuai = [p for p in pilihan if gm.tema_sesuai(p["suasana"], p["tema"])]
+    # penjaga 2: lagu karangan atau pasangan artis yang salah tidak ketemu di Deezer, jadi dibuang
+    ditemukan = cocokkan_banyak([(p["judul"], p["artis"]) for p in sesuai])
+    hasil, lihat = [], set()
+    for p, lagu in zip(sesuai, ditemukan):
+        if lagu and lagu["kunci"] not in lihat:
+            lihat.add(lagu["kunci"])
+            hasil.append(dict(lagu, alasan_ai=p["alasan"], latar_belakang=p["latar_belakang"], tema=p["tema"], suasana=p["suasana"]))
+    ringkasan = {
+        "suasana": pilihan[0]["suasana"],
+        "saran": len(pilihan),
+        "tema_tidak_sesuai": len(pilihan) - len(sesuai),
+        "tidak_ditemukan": sum(1 for lagu in ditemukan if not lagu),
+    }
+    return hasil, ringkasan
+
+
+def _sumber_rekomendasi(favorit, tag, jumlah, teks, lapor):
+    """Mengembalikan (sumber, catatan, ringkasan). Bila ada deskripsi suasana, Gemini dipakai dulu dan cara lama jadi cadangan."""
+    if teks:
+        lapor(10, "Meminta Gemini memilih lagu sesuai suasanamu...")
+        try:
+            lagu_ai, ringkasan = _lagu_ai(teks, favorit, jumlah)
+        except gm.GeminiError as galat:
+            lapor(15, "Mengambil lagu mirip dari Deezer...")
+            return _kumpulkan_sumber(favorit, tag), str(galat), {}
+        lapor(25, "Mengambil lagu cadangan dari playlist Deezer...")
+        try:
+            # radio artis favorit sengaja tidak dipakai: sumber itu tidak melihat suasana
+            cadangan = _kumpulkan_sumber([], tag)
+        except dz.DeezerError:
+            cadangan = []
+        return [("ai", "Gemini", lagu_ai)] + cadangan, "", ringkasan
+    lapor(15, "Mengambil lagu mirip dari Deezer...")
+    return _kumpulkan_sumber(favorit, tag), "", {}
 
 
 def _gabung_kandidat(sumber, favorit):
@@ -112,7 +183,7 @@ def _gabung_kandidat(sumber, favorit):
             if not cache.ada(kunci):
                 cache.simpan(lagu)
             kandidat.add(kunci)
-            muncul[kunci] = muncul.get(kunci, 0) + 1
+            muncul[kunci] = muncul.get(kunci, 0) + (2 if jenis == "playlist_era" else 1)
             alasan.setdefault(kunci, []).append((jenis, nama))
     return cache, kandidat, muncul, alasan
 
@@ -162,7 +233,9 @@ def _saring_bahasa(kolam, permintaan, klasifikasi_bahasa=None):
 def teks_sumber(lagu):
     bagian = []
     for jenis, nama in lagu.get("alasan") or []:
-        if jenis == "radio":
+        if jenis == "ai":
+            teks = "pilihan Gemini berdasarkan suasanamu"
+        elif jenis == "radio":
             teks = f"radio artis {nama}"
         elif jenis == "terkait":
             teks = f"artis yang mirip dengan {nama}"
@@ -173,11 +246,35 @@ def teks_sumber(lagu):
     return ", ".join(bagian) or "-"
 
 
+def teks_alasan(lagu, genre_suasana, genre_pengguna, tag):
+    """Menjelaskan dengan kalimat biasa komponen skor yang membuat lagu ini terpilih."""
+    bagian = []
+    if lagu.get("urutan_ai"):
+        bagian.append(f"Pilihan Gemini urutan ke-{lagu['urutan_ai']}, lolos cek tema lirik dan ditemukan di Deezer.")
+        if lagu.get("suasana") in gm.COCOK:
+            bagian.append(f"Tema liriknya {lagu['tema']}, sesuai dengan suasana {lagu['suasana']} yang kamu inginkan.")
+    if len(lagu.get("alasan") or []) >= 2:
+        # satu tema bisa menghasilkan beberapa playlist, jadi yang dihitung daftar lagunya, bukan temanya
+        bagian.append(f"Muncul di {len(lagu['alasan'])} daftar lagu dari sumber di atas.")
+    genre = lagu.get("genre") or []
+    dari_suasana = [g.lower() for g in genre if g.lower() in genre_suasana]
+    dari_favorit = [g.lower() for g in genre if g.lower() in genre_pengguna and g.lower() not in genre_suasana]
+    if dari_suasana:
+        bagian.append(f"Genre {', '.join(dari_suasana)} sesuai dengan suasana yang kamu tulis.")
+    if dari_favorit:
+        bagian.append(f"Genre {', '.join(dari_favorit)} sama dengan lagu favoritmu.")
+    if lagu.get("nilai_pop", 0) >= 0.5:
+        bagian.append("Termasuk lagu yang populer di Deezer.")
+    if tag.get("era") and lagu.get("tahun") and lagu.get("nilai_era", 0) >= 0.8:
+        bagian.append(f"Rilis {lagu['tahun']}, cocok dengan kriteria {er.teks_era(tag)}.")
+    return " ".join(bagian) or "Skornya termasuk yang tertinggi di antara lagu yang ditemukan."
+
+
 def _hasil_kosong(tag, jumlah):
     return {"lagu": [], "tag": tag, "bahasa": tag.get("bahasa", ""), "jumlah_diminta": jumlah, "favorit_bergenre": []}
 
 
-def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None):
+def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None, teks=""):
     if lapor is None:
         def lapor(persen, teks):
             return None
@@ -187,34 +284,49 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None):
     jumlah = max(1, int(jumlah))
     permintaan = tag.get("bahasa", "")
 
-    lapor(15, "Mengambil lagu mirip dari Deezer...")
-    sumber = _kumpulkan_sumber(favorit, tag)
+    sumber, catatan_ai, ringkasan_ai = _sumber_rekomendasi(favorit, tag, jumlah, str(teks or "").strip(), lapor)
+    urutan_ai = {lagu["kunci"]: i for jenis, _, isi in sumber if jenis == "ai" for i, lagu in enumerate(isi)}
+    if urutan_ai:
+        tag["dari_ai"] = True
+        if tag.get("era_otomatis"):
+            # Gemini sudah membaca suasana langsung, era tebakan kamus tidak dipakai lagi
+            tag["era"] = ""
     cache, kandidat, muncul, alasan = _gabung_kandidat(sumber, favorit)
     if not kandidat:
         return _hasil_kosong(tag, jumlah)
 
-    maks_muncul = max(muncul.values()) or 1
+    maks_muncul = max([muncul[k] for k in kandidat if k not in urutan_ai] or [1])
     maks_pop = max(cache.ambil(k)["popularitas"] for k in kandidat) or 1
     daftar = []
     for kunci in kandidat:
         lagu = dict(cache.ambil(kunci))
-        lagu["nilai_muncul"] = muncul[kunci] / maks_muncul
+        if kunci in urutan_ai:
+            lagu["urutan_ai"] = urutan_ai[kunci] + 1
+            # pilihan teratas Gemini bernilai 1, makin ke bawah makin kecil sampai mendekati 0,5
+            lagu["nilai_muncul"] = 1 - 0.5 * urutan_ai[kunci] / len(urutan_ai)
+        else:
+            # lagu cadangan maksimal 0,5 supaya tidak mengalahkan pilihan Gemini
+            lagu["nilai_muncul"] = muncul[kunci] / maks_muncul * (0.5 if urutan_ai else 1)
         lagu["nilai_pop"] = lagu["popularitas"] / maks_pop
         lagu["alasan"] = alasan[kunci]
         daftar.append(lagu)
 
+    bobot_pop_awal = 0.05 if tag.get("era") else BOBOT_POPULARITAS
+    # lagu pilihan Gemini selalu di atas lagu cadangan dari playlist
     pra_urut = merge_sort(
         daftar,
-        lambda l: (BOBOT_MUNCUL * l["nilai_muncul"] + BOBOT_POPULARITAS * l["nilai_pop"], l["popularitas"], l["kunci"]),
+        lambda l: (l["kunci"] in urutan_ai, BOBOT_MUNCUL * l["nilai_muncul"] + bobot_pop_awal * l["nilai_pop"], l["popularitas"], l["kunci"]),
         menurun=True,
     )
     if permintaan:
         for lagu in pra_urut:
             lagu["bahasa"] = bh.bahasa_judul(lagu["judul"])
         pra_urut = [lagu for lagu in pra_urut if not lagu["bahasa"] or bh.cocok_bahasa(lagu["bahasa"], permintaan)]
-        ukuran_kolam = max(40, jumlah * 4)
+        ukuran_kolam = max(60 if tag.get("era") else 40, jumlah * 4)
     else:
         ukuran_kolam = max(30, jumlah * 3)
+    if tag.get("era"):
+        ukuran_kolam = max(ukuran_kolam, 120 if permintaan else 80, jumlah * 6)
     kolam = pra_urut[: min(len(pra_urut), ukuran_kolam)]
 
     lapor(40, "Mengambil genre lagu dari Deezer...")
@@ -229,6 +341,7 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None):
     peta_info = {album_id: (info or {"genre": [], "label": ""}) for album_id, info in zip(album_ids, hasil_album)}
     for lagu in kolam:
         lagu["label"] = peta_info.get(lagu.get("album_id"), {}).get("label", "")
+        lagu["tahun"] = peta_info.get(lagu.get("album_id"), {}).get("tahun", 0)
 
     if permintaan:
         lapor(55, "Memeriksa bahasa lagu...")
@@ -238,6 +351,7 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None):
 
     lapor(70, "Menghitung skor kemiripan...")
     tag_pengguna = {g.lower() for g in tag.get("genre", [])}
+    genre_suasana = set(tag_pengguna)
     favorit_bergenre = []
     for lagu in favorit:
         salinan = dict(lagu)
@@ -245,19 +359,26 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None):
         favorit_bergenre.append(salinan)
         tag_pengguna.update(g.lower() for g in salinan["genre"])
 
+    b_muncul, b_tag, b_pop, b_era = _bobot(tag)
     for lagu in kolam:
         lagu["genre"] = list(peta_info.get(lagu.get("album_id"), {}).get("genre", []))
         lagu["nilai_tag"] = jaccard({g.lower() for g in lagu["genre"]}, tag_pengguna)
+        lagu["nilai_era"] = er.nilai_era(lagu.get("tahun", 0), tag)
         lagu["skor"] = round(
-            BOBOT_MUNCUL * lagu["nilai_muncul"] + BOBOT_TAG * lagu["nilai_tag"] + BOBOT_POPULARITAS * lagu["nilai_pop"],
+            b_muncul * lagu["nilai_muncul"]
+            + b_tag * lagu["nilai_tag"]
+            + b_pop * lagu["nilai_pop"]
+            + b_era * lagu["nilai_era"],
             4,
         )
         lagu["kemiripan"] = int(round(lagu["skor"] * 100))
         lagu["sumber"] = teks_sumber(lagu)
+        lagu["alasan_sistem"] = teks_alasan(lagu, genre_suasana, tag_pengguna, tag)
 
     def kunci_urut(l):
-        return (l["skor"], l["popularitas"], l["kunci"])
+        return (l["kunci"] in urutan_ai, l["skor"], l["popularitas"], l["kunci"])
 
+    kolam = er.saring_era(kolam, tag, jumlah)
     urut = merge_sort(kolam, kunci_urut, menurun=True)
     terpilih = _pilih_beragam(urut, jumlah, kunci_urut)
     return {
@@ -266,4 +387,6 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None):
         "bahasa": permintaan,
         "jumlah_diminta": jumlah,
         "favorit_bergenre": favorit_bergenre,
+        "catatan_ai": catatan_ai,
+        "ringkasan_ai": ringkasan_ai,
     }

@@ -1,0 +1,21 @@
+id,suasana,favorit,jumlah,target,yang_diuji,cocok_jika
+S01,aku lagi pengen semangat kerjakan tugas,,10,semangat,kasus dasar dari keluhan pengguna,"tema bangkit, berjuang, percaya diri, energik; BUKAN patah hati atau sedih"
+S02,aku lagi pengen semangat kerjakan tugas,Mahalini - Sisa Rasa | Tulus - Hati-Hati di Jalan | Nadin Amizah - Bertaut,10,semangat,kebocoran dari favorit galau,"tema bangkit, berjuang, percaya diri, energik; BUKAN patah hati atau sedih"
+G01,lagi galau habis putus sama pacar,,10,galau,kebalikan dari S01,"tema patah hati, kehilangan, sedih; BUKAN lagu riang"
+G02,lagi galau habis putus sama pacar,Pharrell Williams - Happy | Mark Ronson - Uptown Funk | Katy Perry - Roar,10,galau,kebocoran dari favorit ceria,"tema patah hati, kehilangan, sedih; BUKAN lagu riang"
+T01,pengen lagu tenang buat pengantar tidur,,10,tenang,kasus dasar tenang,"lembut, pelan, menenangkan; BUKAN lagu keras atau cepat"
+T02,pengen lagu tenang buat pengantar tidur,Linkin Park - Numb | Slipknot - Duality | Metallica - Master of Puppets,10,tenang,kebocoran dari favorit rock/metal,"lembut, pelan, menenangkan; BUKAN lagu keras atau cepat"
+N01,"jangan kasih lagu sedih, aku mau happy",,10,senang,kalimat penolakan,"riang, bahagia, ringan; BUKAN lagu sedih"
+C01,capek banget tapi harus semangat lembur malam ini,,10,semangat,suasana campuran capek + semangat,"tema bangkit, berjuang, percaya diri, energik; BUKAN patah hati atau sedih"
+M01,lagi kesel banget tapi pengen tenang,,10,tenang,marah tapi ingin reda,"menenangkan, meredakan emosi; BUKAN lagu marah atau keras"
+M02,lagi marah pengen teriak,,10,marah,pelampiasan emosi,"intens, keras, tema marah atau kesal; BUKAN lagu romantis atau lembut"
+B01,lagu indonesia buat semangat pagi,,10,semangat,permintaan bahasa Indonesia,"tema bangkit, berjuang, percaya diri, energik; BUKAN patah hati atau sedih; harus berbahasa Indonesia"
+B02,lagu barat buat nemenin hujan sore,,10,tenang,permintaan bahasa asing + suasana hujan,"sendu, santai, tenang; harus lagu berbahasa asing"
+E01,lagu 90an yang bikin semangat,,10,semangat,permintaan era,"tema bangkit, berjuang, percaya diri, energik; BUKAN patah hati atau sedih; rilis 1990-1999"
+R01,lagi kangen pacar yang lagi LDR,,10,rindu,rindu dan hubungan jarak jauh,"tema rindu, jarak, menunggu; BUKAN lagu putus atau marah"
+F01,butuh lagu buat fokus ngerjain skripsi,,10,fokus,aktivitas belajar,"tenang, tidak mengganggu konsentrasi (instrumental atau lofi boleh)"
+O01,"mau lari pagi, butuh lagu yang nge-beat",,10,semangat,olahraga dengan kata gaul,"cepat, energik, cocok untuk lari; BUKAN lagu pelan"
+P01,pengen lagu rohani buat saat teduh,Dua Lipa - Levitating | Mark Ronson - Uptown Funk,10,rohani,permintaan khusus + favorit tidak relevan,lagu rohani atau pujian; BUKAN lagu pesta
+K01,"lagi mumet, deadline numpuk, butuh mood booster",,10,semangat,kata gaul yang tidak ada di kamus,"tema bangkit, berjuang, percaya diri, energik; BUKAN patah hati atau sedih"
+L01,"hari ini aku lulus sidang skripsi, rasanya lega dan bahagia banget",,10,senang,kalimat cerita panjang,"riang, bahagia, merayakan; BUKAN lagu sedih"
+EN1,I need upbeat songs to study late at night,,10,semangat,input bahasa Inggris,energik tapi tetap bisa dipakai belajar; BUKAN lagu sedih
