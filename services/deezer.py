@@ -182,6 +182,7 @@ def lagu_playlist(playlist_id, batas=40):
     data = _ambil(f"/playlist/{playlist_id}/tracks", {"limit": batas})
     return _daftar_lagu(data.get("data"))
 
+
 def _tahun(tanggal):
     try:
         tahun = int(str(tanggal or "")[:4])
@@ -189,15 +190,17 @@ def _tahun(tanggal):
         return 0
     return tahun if 1900 < tahun < 2100 else 0
 
+
 def info_album(album_id):
     if not album_id:
-        return {"genre": [], "label": ""}
+        return {"genre": [], "label": "", "tahun": 0}
     data = _ambil(f"/album/{album_id}")
     wadah = data.get("genres")
     genre = wadah.get("data") or [] if isinstance(wadah, dict) else []
     return {
         "genre": [str(g["name"]) for g in genre if isinstance(g, dict) and g.get("name")],
         "label": str(data.get("label") or ""),
+        "tahun": _tahun(data.get("release_date")),
     }
 
 
