@@ -20,6 +20,7 @@ button:focus:not(:active) {border-color: #333333; color: #262626;}
 div[class*="st-key-chip_"] button {border-radius: 999px; justify-content: flex-start; padding: 0.3rem 0.9rem; min-height: 2.3rem;}
 div[class*="st-key-chip_"] button p {font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
 
+
 div[data-baseweb="input"], div[data-baseweb="textarea"], div[data-baseweb="select"] > div {background-color: #ffffff; border: 1.5px solid #333333; border-radius: 8px;}
 div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea, div[data-baseweb="base-input"] {background-color: #ffffff;}
 [data-testid="stFileUploaderDropzone"] {background-color: #ffffff; border: 1.5px dashed #9a9a9a; border-radius: 8px;}
@@ -37,6 +38,11 @@ div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea, div[data
 .kotak-ai {border: 1.5px solid #9a9a9a; border-radius: 8px; background-color: #f5f5f5; padding: 0.55rem 0.85rem; margin-top: 0.6rem;}
 .label-ai {font-weight: 700; font-size: 0.9rem; color: #262626;}
 .isi-ai {font-size: 0.9rem; color: #555555; margin-top: 0.2rem; line-height: 1.45;}
+.isi-ai + .label-ai {margin-top: 0.45rem;}
+.catatan-ai {font-size: 0.8rem; color: #888888; font-style: italic; margin-top: 0.4rem;}
+.cover-kecil {width: 56px; height: 56px; border: 1.5px solid #333333; background-color: #ebebeb;}
+.judul-hasil {font-size: 1.05rem; font-weight: 700; color: #262626; line-height: 1.3;}
+.item-antrean {border: 1.5px solid #9a9a9a; border-radius: 8px; padding: 0.3rem 0.7rem; margin-bottom: 0.35rem; font-size: 0.9rem; color: #262626;}
 .cover-kosong {width: 100px; height: 100px; border: 1.5px solid #333333; background-color: #ebebeb;}
 
 .teks-tentang {color: #333333; font-size: 1rem; line-height: 1.6;}
