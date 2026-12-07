@@ -34,3 +34,20 @@ def jaccard(himpunan_a, himpunan_b):
     if not gabungan:
         return 0.0
     return len(a & b) / len(gabungan)
+
+
+def binary_search_awalan(data, awalan, kunci):
+    """Semua elemen yang kuncinya diawali `awalan`. `data` harus sudah urut naik menurut `kunci`."""
+    kiri, kanan = 0, len(data)
+    while kiri < kanan:
+        tengah = (kiri + kanan) // 2
+        if kunci(data[tengah]) < awalan:
+            kiri = tengah + 1
+        else:
+            kanan = tengah
+    # kiri sekarang posisi pertama yang >= awalan; elemen berawalan sama pasti berderet setelahnya
+    hasil = []
+    while kiri < len(data) and kunci(data[kiri]).startswith(awalan):
+        hasil.append(data[kiri])
+        kiri += 1
+    return hasil
