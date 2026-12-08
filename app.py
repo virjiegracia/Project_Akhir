@@ -42,6 +42,7 @@ PENUH_KIRIM = _lebar_penuh(st.form_submit_button)
 PENUH_UNDUH = _lebar_penuh(st.download_button)
 PENUH_GRAFIK = _lebar_penuh(st.plotly_chart)
 OPSI_GRAFIK = {"theme": None, "config": {"displayModeBar": False}}  # theme None: warna grafik tidak ditimpa tema Streamlit
+OPSI_GRAFIK = {"theme": None, "config": {"displayModeBar": False}}  
 MAKS_FAVORIT = 30
 MAKS_TAMPIL_CARI = 8
 OPSI_AUDIO = {"autoplay": True} if "autoplay" in _parameter(st.audio) else {}
@@ -85,6 +86,8 @@ def _siapkan_state():
         "playlist": [],
         "riwayat_hapus": [],  # stack lagu yang dihapus dari playlist, untuk undo
         "antrean": deque(),  # queue antrean putar
+        "riwayat_hapus": [],  
+        "antrean": deque(),  
         "diputar": None,
         "saring_genre": hs.SEMUA_GENRE,
         "urut_hasil": hs.URUTAN[0],
