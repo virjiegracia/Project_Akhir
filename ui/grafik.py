@@ -1,4 +1,5 @@
 """Tiga grafik Plotly untuk dashboard: batang skor, donat genre, dan sebar popularitas vs kemiripan."""
+
 import plotly.graph_objects as go
 
 from core.hasil import hitung_genre
