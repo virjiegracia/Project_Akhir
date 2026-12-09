@@ -1,42 +1,9 @@
 import re
 
+from core import era as er
+from core import pengaturan
+from core.aturan_bawaan import DAFTAR_GENRE
 from core.bahasa import minta_bahasa
-
-DAFTAR_GENRE = [
-    "Pop", "Rap/Hip Hop", "Rock", "Dance", "R&B", "Alternative", "Electro", "Folk",
-    "Reggae", "Jazz", "Classical", "Films/Games", "Metal", "Soul & Funk", "Blues",
-    "Country", "Latin Music", "Asian Music", "Indian Music", "African Music",
-    "Brazilian Music", "Arabic Music", "Kids",
-]
-
-ATURAN_MOOD = [
-    (["santai", "rileks", "relax", "chill", "selow", "slow"], ["Pop", "Jazz", "Folk"], ["santai", "tenang"], "lambat", "lagu santai"),
-    (["tenang", "damai", "kalem"], ["Jazz", "Classical", "Folk"], ["tenang", "damai"], "lambat", "lagu tenang"),
-    (["belajar", "fokus", "konsentrasi", "ngerjain tugas", "study"], ["Jazz", "Classical", "Electro"], ["fokus", "tenang"], "lambat", "lagu belajar"),
-    (["kerja", "kantor", "ngoding", "coding"], ["Pop", "Electro", "Jazz"], ["fokus", "stabil"], "sedang", "lagu kerja"),
-    (["tidur", "ngantuk", "istirahat"], ["Classical", "Jazz"], ["tenang", "lembut"], "lambat", "lagu tidur"),
-    (["sedih", "galau", "patah hati", "kecewa", "menangis", "nangis", "sad"], ["Pop", "R&B"], ["sedih", "melankolis"], "lambat", "lagu galau"),
-    (["rindu", "kangen"], ["Pop", "R&B"], ["rindu", "sendu"], "lambat", "lagu rindu"),
-    (["senang", "bahagia", "ceria", "gembira", "happy"], ["Pop", "Dance"], ["ceria", "bahagia"], "sedang", "lagu ceria"),
-    (["semangat", "motivasi", "bangkit"], ["Pop", "Rock", "Dance"], ["semangat", "energik"], "cepat", "lagu semangat"),
-    (["olahraga", "gym", "lari", "jogging", "workout", "fitness"], ["Dance", "Rap/Hip Hop", "Electro", "Rock"], ["energik", "kuat"], "cepat", "workout"),
-    (["pesta", "party", "joget", "dansa", "clubbing"], ["Dance", "Electro", "Pop"], ["meriah", "energik"], "cepat", "party"),
-    (["romantis", "cinta", "jatuh cinta", "pacar", "kencan", "love"], ["R&B", "Pop", "Soul & Funk"], ["romantis", "hangat"], "sedang", "lagu cinta"),
-    (["hujan", "mendung", "senja"], ["Pop", "Folk", "Jazz"], ["sendu", "tenang"], "lambat", "lagu senja"),
-    (["perjalanan", "road trip", "nyetir", "menyetir", "mudik", "liburan"], ["Pop", "Rock"], ["riang", "bebas"], "sedang", "road trip"),
-    (["pagi", "sarapan"], ["Pop", "Folk"], ["segar", "ringan"], "sedang", "lagu pagi"),
-    (["marah", "kesal", "emosi"], ["Rock", "Metal"], ["intens", "keras"], "cepat", "lagu rock"),
-    (["rock"], ["Rock"], ["bertenaga"], "cepat", "rock"),
-    (["metal"], ["Metal"], ["keras"], "cepat", "metal"),
-    (["jazz"], ["Jazz"], ["hangat"], "lambat", "jazz"),
-    (["indie"], ["Alternative"], ["indie"], "sedang", "indie indonesia"),
-    (["akustik", "acoustic"], ["Folk", "Pop"], ["akustik", "hangat"], "lambat", "akustik"),
-    (["dangdut", "koplo"], ["Asian Music", "Pop"], ["meriah"], "sedang", "dangdut"),
-    (["kpop", "k-pop", "korea"], ["Asian Music", "Pop"], ["ceria"], "sedang", "kpop"),
-    (["rap", "hip hop", "hiphop"], ["Rap/Hip Hop"], ["percaya diri"], "sedang", "hip hop"),
-    (["edm", "elektronik", "electronic"], ["Electro", "Dance"], ["energik"], "cepat", "edm"),
-    (["lofi", "lo-fi"], ["Electro", "Jazz"], ["tenang", "fokus"], "lambat", "lofi"),
-]
 
 KATA_ABAIKAN = {
     "ingin", "mau", "pengen", "pingin", "lagu", "lagu2", "yang", "untuk", "buat", "saat", "ketika",
@@ -45,41 +12,130 @@ KATA_ABAIKAN = {
     "sama", "banget", "bgt", "temen", "teman", "aja", "saja", "agak", "bikin", "biar", "supaya",
     "pas", "waktu", "kayak", "seperti", "punya", "enak", "cocok", "bisa", "lebih",
 }
+KATA_NEGASI = {"jangan", "bukan", "tidak", "nggak", "ngga", "gak", "ga", "tanpa", "no", "not", "dont"}
+JENDELA_NEGASI = 2
+MAKS_KUERI_TAMBAHAN = 2
+
+_aturan = []
+PERINGATAN_KONFIG = []
+
+
+def muat_ulang():
+    global _aturan
+    kustom, peringatan_muat = pengaturan.muat_kustom()
+    aturan, peringatan_gabung = pengaturan.gabungkan(kustom)
+    _aturan = aturan
+    PERINGATAN_KONFIG[:] = list(peringatan_muat) + list(peringatan_gabung)
+
+
+muat_ulang()
 
 
 def tag_kosong():
     return {"genre": [], "mood": [], "tempo": "", "kata_kunci": [], "dari_ai": False, "bahasa": ""}
 
 
-def tag_dari_teks(teks):
-    teks = " ".join(str(teks or "").split())[:500]
-    if not teks:
-        return tag_kosong()
-    kecil = " " + teks.lower() + " "
-    genre, mood, kata_kunci = [], [], []
+def _kata_ada(kata, kecil):
+    return re.search(r"(?<![a-z0-9])" + re.escape(kata) + r"(?![a-z0-9])", kecil)
+
+
+def _dinegasikan(kata, kecil):
+    ada = False
+    for cocok in re.finditer(r"(?<![a-z0-9])" + re.escape(kata) + r"(?![a-z0-9])", kecil):
+        ada = True
+        sebelum = re.findall(r"[a-z0-9]+", kecil[: cocok.start()])[-JENDELA_NEGASI:]
+        if not any(k in KATA_NEGASI for k in sebelum):
+            return False
+    return ada
+
+
+def _cocokkan(kecil):
+    cocok, ditolak = [], []
+    for aturan in _aturan:
+        kata_cocok = [k for k in aturan["kata"] if _kata_ada(k, kecil)]
+        if not kata_cocok:
+            continue
+        positif = [k for k in kata_cocok if not _dinegasikan(k, kecil)]
+        if positif:
+            cocok.append((positif[0], aturan))
+        else:
+            ditolak.append(aturan["kunci"])
+    return cocok, ditolak
+
+
+def _sisa_kata(kecil):
+    return [k for k in re.findall(r"[a-z0-9]+", kecil) if k not in KATA_ABAIKAN and k not in KATA_NEGASI and len(k) > 2]
+
+
+def _bangun_tag(teks, kecil):
+    cocok, ditolak = _cocokkan(kecil)
+    genre, mood, kata_kunci, kueri = [], [], [], []
     tempo = ""
-    for kata_list, daftar_genre, daftar_mood, nilai_tempo, kunci in ATURAN_MOOD:
-        if any(re.search(r"(?<![a-z])" + re.escape(k) + r"(?![a-z])", kecil) for k in kata_list):
-            for g in daftar_genre:
-                if g not in genre:
-                    genre.append(g)
-            for m in daftar_mood:
-                if m not in mood:
-                    mood.append(m)
-            if not tempo:
-                tempo = nilai_tempo
-            if kunci not in kata_kunci:
-                kata_kunci.append(kunci)
-    sisa = [k for k in re.findall(r"[a-z0-9]+", kecil) if k not in KATA_ABAIKAN and len(k) > 2]
+    for _, aturan in cocok:
+        for g in aturan["genre"]:
+            if g not in genre:
+                genre.append(g)
+        for m in aturan["mood"]:
+            if m not in mood:
+                mood.append(m)
+        if not tempo:
+            tempo = aturan["tempo"]
+        if aturan["kunci"] not in kata_kunci:
+            kata_kunci.append(aturan["kunci"])
+        for q in aturan.get("kueri", [])[:1]:
+            if q not in kueri:
+                kueri.append(q)
+    kunci_penuh = list(kata_kunci)
+    sisa = _sisa_kata(kecil)
     if sisa:
         frasa = " ".join(sisa[:3])
         if frasa not in kata_kunci:
             kata_kunci.append(frasa)
-    return {
+    tag = {
         "genre": genre[:3],
         "mood": mood[:4],
         "tempo": tempo,
         "kata_kunci": kata_kunci[:2],
         "dari_ai": False,
         "bahasa": minta_bahasa(teks),
+    }
+    if kueri:
+        tag["kueri_tambahan"] = kueri[:MAKS_KUERI_TAMBAHAN]
+    eksplisit = er.baca_era(teks)
+    if eksplisit["era"]:
+        tag.update(eksplisit)
+    else:
+        er.terapkan_era_otomatis(tag, kunci_penuh)
+    return tag, cocok, ditolak, sisa
+
+
+def tag_dari_teks(teks):
+    teks = " ".join(str(teks or "").split())[:500]
+    if not teks:
+        return tag_kosong()
+    return _bangun_tag(teks, " " + teks.lower() + " ")[0]
+
+
+def diagnosa(teks):
+    teks = " ".join(str(teks or "").split())[:500]
+    if not teks:
+        return {"tag": tag_kosong(), "cocok": [], "ditolak": [], "tidak_dikenali": []}
+    kecil = " " + teks.lower() + " "
+    tag, cocok, ditolak, sisa = _bangun_tag(teks, kecil)
+    dikenal = set()
+    for _, aturan in cocok:
+        for k in aturan["kata"]:
+            dikenal.update(k.split())
+    tidak_dikenali = []
+    for k in sisa:
+        if k not in dikenal and k not in tidak_dikenali:
+            tidak_dikenali.append(k)
+    return {
+        "tag": tag,
+        "cocok": [
+            {"kata": kata, "kunci": a["kunci"], "genre": a["genre"], "tempo": a["tempo"]}
+            for kata, a in cocok
+        ],
+        "ditolak": ditolak,
+        "tidak_dikenali": tidak_dikenali,
     }
