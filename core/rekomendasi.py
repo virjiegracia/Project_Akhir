@@ -6,7 +6,7 @@ from services import gemini as gm
 
 from . import bahasa as bh
 from . import era as er
-from .cache import CacheLagu
+from .cache import CacheLagu, buat_kunci
 from .search import cocokkan_banyak
 from .struktur_data import jaccard, merge_sort
 
@@ -20,7 +20,7 @@ BOBOT_ERA = 0.3
 MAKS_ARTIS_SUMBER = 6
 MAKS_ARTIS_TERKAIT = 2
 MAKS_PER_ARTIS = 2
-KELIPATAN_AI = 1.5  # Gemini diminta lebih banyak karena sebagian lagunya bisa tidak ditemukan di Deezer
+KELIPATAN_AI = 2.0  # Gemini diminta lebih banyak karena sebagian lagunya bisa tidak ditemukan di Deezer
 
 
 def _jalankan(tugas, pekerja=6):
@@ -125,24 +125,65 @@ def _kumpulkan_sumber(favorit, tag):
     return sumber
 
 
-def _lagu_ai(teks, favorit, jumlah):
-    """Lagu pilihan Gemini yang lolos dua penjaga, urutannya tetap seperti pilihan Gemini. Mengembalikan (lagu, ringkasan)."""
-    pilihan = gm.rekomendasi_lagu(teks, favorit, math.ceil(jumlah * KELIPATAN_AI))
-    # penjaga 1: tema lirik harus sesuai suasana pengguna
+MAKS_RONDE_AI = 3
+
+
+def _saring_pilihan(pilihan):
+    """Menyaring satu batch pilihan Gemini lewat tiga penjaga. Mengembalikan (lagu lolos, jumlah tema ditolak, jumlah tidak ditemukan)."""
+    # penjaga 1: tema lirik versi Gemini saat memilih harus sesuai suasana pengguna
     sesuai = [p for p in pilihan if gm.tema_sesuai(p["suasana"], p["tema"])]
-    # penjaga 2: lagu karangan atau pasangan artis yang salah tidak ketemu di Deezer, jadi dibuang
+    # penjaga 2: Gemini menilai lagu-lagu itu lagi di panggilan terpisah tanpa tahu suasana pengguna,
+    # supaya label tema tidak ikut menyesuaikan diri dengan suasana yang diminta
+    try:
+        periksa = gm.periksa_lagu([(p["judul"], p["artis"]) for p in sesuai])
+    except gm.GeminiError:
+        periksa = None  # pemeriksaan gagal: pakai penjaga 1 saja
+    if periksa is not None:
+        lolos = []
+        for i, p in enumerate(sesuai):
+            nilai = periksa.get(i)
+            if nilai and nilai["yakin"] and gm.tema_sesuai(p["suasana"], nilai["tema"]) and (p["suasana"] not in ("senang", "semangat") or nilai["musik_ceria"]):
+                lolos.append(dict(p, tema=nilai["tema"]))  # tema yang tampil ke pengguna = hasil penilai independen
+        sesuai = lolos
+    ditolak = len(pilihan) - len(sesuai)
+    # penjaga 3: lagu karangan atau pasangan artis yang salah tidak ketemu di Deezer, jadi dibuang
     ditemukan = cocokkan_banyak([(p["judul"], p["artis"]) for p in sesuai])
-    hasil, lihat = [], set()
-    for p, lagu in zip(sesuai, ditemukan):
-        if lagu and lagu["kunci"] not in lihat:
-            lihat.add(lagu["kunci"])
-            hasil.append(dict(lagu, alasan_ai=p["alasan"], latar_belakang=p["latar_belakang"], tema=p["tema"], suasana=p["suasana"]))
-    ringkasan = {
-        "suasana": pilihan[0]["suasana"],
-        "saran": len(pilihan),
-        "tema_tidak_sesuai": len(pilihan) - len(sesuai),
-        "tidak_ditemukan": sum(1 for lagu in ditemukan if not lagu),
-    }
+    hasil = [(p, lagu) for p, lagu in zip(sesuai, ditemukan) if lagu]
+    return hasil, ditolak, len(sesuai) - len(hasil)
+
+
+def _lagu_ai(teks, favorit, jumlah, era=""):
+    """Lagu pilihan Gemini yang lolos tiga penjaga, urutannya tetap seperti pilihan Gemini.
+    Bila kurang dari jumlah yang diminta, Gemini diminta lagi (maksimal MAKS_RONDE_AI kali) dengan daftar lagu yang sudah dicoba.
+    Mengembalikan (lagu, ringkasan)."""
+    hasil, lihat, dicoba, daftar_dicoba = [], set(), set(), []
+    ringkasan = {"suasana": "", "saran": 0, "tema_tidak_sesuai": 0, "tidak_ditemukan": 0}
+    for ronde in range(MAKS_RONDE_AI):
+        kurang = jumlah - len(hasil)
+        if kurang <= 0:
+            break
+        banyak = math.ceil(jumlah * KELIPATAN_AI) if ronde == 0 else max(5, math.ceil(kurang * 3))
+        try:
+            pilihan = gm.rekomendasi_lagu(teks, favorit, banyak, era, daftar_dicoba)
+        except gm.GeminiError:
+            if ronde == 0:
+                raise  # galat pada panggilan pertama ditangani pemanggil (cara cadangan + pesan ke pengguna)
+            break
+        baru = [p for p in pilihan if buat_kunci(p["artis"], p["judul"]) not in dicoba]
+        if not baru:
+            break
+        for p in baru:
+            dicoba.add(buat_kunci(p["artis"], p["judul"]))
+            daftar_dicoba.append(f"{p['judul']} - {p['artis']}")
+        ringkasan["suasana"] = ringkasan["suasana"] or baru[0]["suasana"]
+        ringkasan["saran"] += len(baru)
+        lolos, ditolak, hilang = _saring_pilihan(baru)
+        ringkasan["tema_tidak_sesuai"] += ditolak
+        ringkasan["tidak_ditemukan"] += hilang
+        for p, lagu in lolos:
+            if lagu["kunci"] not in lihat and len(hasil) < jumlah:
+                lihat.add(lagu["kunci"])
+                hasil.append(dict(lagu, alasan_ai=p["alasan"], latar_belakang=p["latar_belakang"], tema=p["tema"], suasana=p["suasana"]))
     return hasil, ringkasan
 
 
@@ -151,17 +192,13 @@ def _sumber_rekomendasi(favorit, tag, jumlah, teks, lapor):
     if teks:
         lapor(10, "Meminta Gemini memilih lagu sesuai suasanamu...")
         try:
-            lagu_ai, ringkasan = _lagu_ai(teks, favorit, jumlah)
+            lagu_ai, ringkasan = _lagu_ai(teks, favorit, jumlah, er.petunjuk_gemini(tag))
         except gm.GeminiError as galat:
             lapor(15, "Mengambil lagu mirip dari Deezer...")
             return _kumpulkan_sumber(favorit, tag), str(galat), {}
-        lapor(25, "Mengambil lagu cadangan dari playlist Deezer...")
-        try:
-            # radio artis favorit sengaja tidak dipakai: sumber itu tidak melihat suasana
-            cadangan = _kumpulkan_sumber([], tag)
-        except dz.DeezerError:
-            cadangan = []
-        return [("ai", "Gemini", lagu_ai)] + cadangan, "", ringkasan
+        # lagu cadangan dari playlist Deezer sengaja tidak dipakai bila Gemini berhasil: playlist tidak melihat suasana,
+        # jadi lagu sendu bisa ikut masuk. Lebih baik jumlahnya kurang daripada isinya salah.
+        return [("ai", "Gemini", lagu_ai)], "", ringkasan
     lapor(15, "Mengambil lagu mirip dari Deezer...")
     return _kumpulkan_sumber(favorit, tag), "", {}
 
@@ -288,9 +325,6 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None, 
     urutan_ai = {lagu["kunci"]: i for jenis, _, isi in sumber if jenis == "ai" for i, lagu in enumerate(isi)}
     if urutan_ai:
         tag["dari_ai"] = True
-        if tag.get("era_otomatis"):
-            # Gemini sudah membaca suasana langsung, era tebakan kamus tidak dipakai lagi
-            tag["era"] = ""
     cache, kandidat, muncul, alasan = _gabung_kandidat(sumber, favorit)
     if not kandidat:
         return _hasil_kosong(tag, jumlah)
@@ -338,7 +372,7 @@ def buat_rekomendasi(favorit, tag, jumlah, lapor=None, klasifikasi_bahasa=None, 
             lihat.add(album_id)
             album_ids.append(album_id)
     hasil_album, _ = _jalankan([(dz.info_album, (album_id,)) for album_id in album_ids], pekerja=8)
-    peta_info = {album_id: (info or {"genre": [], "label": ""}) for album_id, info in zip(album_ids, hasil_album)}
+    peta_info = {album_id: (info or {"genre": [], "label": "", "tahun": 0}) for album_id, info in zip(album_ids, hasil_album)}
     for lagu in kolam:
         lagu["label"] = peta_info.get(lagu.get("album_id"), {}).get("label", "")
         lagu["tahun"] = peta_info.get(lagu.get("album_id"), {}).get("tahun", 0)
