@@ -6,12 +6,10 @@ import requests
 
 from core.cache import CacheAPI, buat_kunci
 
-# API key dan model dibaca dari environment. Streamlit otomatis menyalin isi .streamlit/secrets.toml ke sana saat start.
 ALAMAT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MODEL_BAWAAN = "gemini-flash-latest"
-# dicoba berurutan bila model sebelumnya sibuk; model yang sudah dihapus Google (404) otomatis dilewati
 MODEL_CADANGAN = ("gemini-3.5-flash-lite", "gemini-flash-lite-latest")
-WAKTU_TUNGGU_UTAMA = 25  # lebih pendek supaya cepat pindah ke model cadangan saat model utama sibuk
+WAKTU_TUNGGU_UTAMA = 25
 WAKTU_TUNGGU = 60
 UMUR_CACHE = 1800
 BATAS_TEKS = 500
@@ -25,14 +23,12 @@ PESAN_STATUS = {
     404: "Model Gemini tidak tersedia, ganti GEMINI_MODEL.",
     429: "Kuota Gemini habis, coba lagi beberapa menit lagi.",
 }
-# galat ini milik model tertentu (sibuk, kuota, model tidak ada), jadi model cadangan masih layak dicoba
 STATUS_COBA_MODEL_LAIN = {404, 429, 500, 503, 504}
 
 TEMA = ["semangat", "senang", "romantis", "tenang", "sedih", "rindu", "marah", "religi", "lainnya"]
-# suasana pengguna -> tema lirik yang boleh direkomendasikan; suasana "lainnya" tidak disaring
 COCOK = {
     "semangat": {"semangat", "senang"},
-    "senang": {"senang", "semangat", "romantis"},
+    "senang": {"senang", "semangat"},
     "romantis": {"romantis", "senang", "rindu", "tenang"},
     "tenang": {"tenang", "romantis", "religi"},
     "sedih": {"sedih", "rindu"},
@@ -53,7 +49,6 @@ SKEMA = {
                 "type": "OBJECT",
                 "properties": {"judul": _TEKS, "artis": _TEKS, "tema": _PILIHAN_TEMA, "alasan": _TEKS, "latar_belakang": _TEKS},
                 "required": ["judul", "artis", "tema", "alasan", "latar_belakang"],
-                # tema ditulis sebelum alasan, supaya label tema tidak menyesuaikan diri dengan alasan yang sudah ditulis
                 "propertyOrdering": ["judul", "artis", "tema", "alasan", "latar_belakang"],
             },
         },
@@ -74,8 +69,10 @@ def tema_sesuai(suasana, tema):
     return suasana not in COCOK or tema in COCOK[suasana]
 
 
-def _prompt(teks, favorit, jumlah):
+def _prompt(teks, favorit, jumlah, era="", hindari=()):
     daftar_favorit = "\n".join(f"- {lagu['judul']} - {lagu['artis']}" for lagu in favorit[:MAKS_FAVORIT]) or "- (tidak ada)"
+    baris_hindari = ("\n- Jangan pilih lagu berikut karena sudah dicoba: " + "; ".join(list(hindari)[:40])) if hindari else ""
+    baris_era = f"\n- Era: pengguna menginginkan {era}. Patuhi itu dan jangan memilih lagu di luar rentang tahun tersebut." if era else ""
     return f"""Kamu kurator musik. Pilih {jumlah} lagu yang cocok dengan suasana hati pengguna.
 
 Suasana pengguna: "{teks}"
@@ -92,12 +89,14 @@ Langkah:
 Aturan:
 - Hanya lagu yang benar-benar ada dan dirilis resmi. Tulis judul dan nama artis persis seperti di layanan streaming.
 - "tema": nada emosi lirik lagu yang sebenarnya, satu dari daftar tema. Jujur: lagu tentang patah hati, perpisahan, atau kesedihan bertema "sedih" walaupun tempo musiknya cepat.
+- Tema "senang" berarti liriknya gembira, bersyukur, merayakan, atau optimis DAN musiknya ceria. Lagu dengan musik ringan atau tempo sedang tetapi liriknya tentang melepas seseorang, penyesalan, minta maaf, hubungan yang berakhir, atau rindu BUKAN bertema senang.
+- Bila kamu tidak yakin dengan isi lirik sebuah lagu, jangan pilih lagu itu.
 - Hanya pilih lagu yang tema liriknya sesuai dengan suasana pengguna. Jangan memilih lagu bertema sedih bila pengguna ingin semangat atau senang, begitu juga sebaliknya.
 - Lagu favorit hanya acuan bahasa dan gaya musik. Jangan memilih lagu hanya karena artis atau temanya sama dengan lagu favorit.
-- Bila pengguna menyebut bahasa, negara, era, atau genre, patuhi itu.
+- Bila pengguna menyebut bahasa, negara, era, atau genre, patuhi itu.{baris_era}{baris_hindari}
 - Jangan memilih lagu favorit pengguna. Maksimal 2 lagu per artis.
 - Urutkan dari yang paling cocok.
-- "alasan": 1-2 kalimat Bahasa Indonesia tentang kenapa tema lirik atau judul lagu ini cocok dengan suasana pengguna. Jangan mengutip lirik.
+- "alasan": 1-2 kalimat Bahasa Indonesia tentang kenapa tema lirik lagu ini cocok dengan suasana pengguna. Jangan mengutip lirik. Jangan menyebut aransemen, tempo, atau energi musik kecuali kamu yakin.
 - "latar_belakang": 1-2 kalimat Bahasa Indonesia tentang cerita di balik lagu (kenapa atau untuk siapa ditulis). Isi HANYA bila kamu yakin faktanya benar. Bila tidak yakin, isi string kosong "".
 - Gaya bahasa santai dan lugas, tanpa emoji. Jangan mengarang fakta."""
 
@@ -112,7 +111,6 @@ def _tema(nilai):
 
 
 def baca_jawaban(data):
-    """Mengubah respons mentah Gemini menjadi daftar {judul, artis, tema, suasana, alasan, latar_belakang}."""
     try:
         bagian = data["candidates"][0]["content"]["parts"]
         teks = "".join(p.get("text", "") for p in bagian if not p.get("thought"))
@@ -147,28 +145,15 @@ def baca_jawaban(data):
     return hasil
 
 
-def rekomendasi_lagu(teks, favorit, jumlah):
-    """Meminta Gemini memilih lagu sesuai suasana. Kegagalan apa pun dilempar sebagai GeminiError."""
+def _kirim(badan, model):
     kunci_api = os.environ.get("GEMINI_API_KEY", "").strip()
     if not kunci_api:
         raise GeminiError("GEMINI_API_KEY belum diisi.")
-    model = os.environ.get("GEMINI_MODEL", "").strip() or MODEL_BAWAAN
-    teks = " ".join(str(teks or "").split())[:BATAS_TEKS]
-    prompt = _prompt(teks, list(favorit or []), jumlah)
-    simpanan = _cache.ambil(model + prompt)
-    if simpanan is not None:
-        return simpanan
-    # temperature sengaja tidak diatur: model Gemini terbaru disarankan memakai nilai bawaannya
-    badan = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json", "responseSchema": SKEMA},
-    }
     daftar_model = list(dict.fromkeys([model, *MODEL_CADANGAN]))
     galat = None
     for nama_model in daftar_model:
         tunggu = WAKTU_TUNGGU if nama_model == daftar_model[-1] else WAKTU_TUNGGU_UTAMA
         try:
-            # key lewat header, bukan URL, supaya tidak ikut tercetak di pesan galat
             respon = requests.post(ALAMAT.format(model=nama_model), json=badan, headers={"x-goog-api-key": kunci_api}, timeout=tunggu)
         except requests.RequestException:
             galat = GeminiError("Gemini tidak dapat dihubungi atau terlalu lama menjawab.")
@@ -182,9 +167,96 @@ def rekomendasi_lagu(teks, favorit, jumlah):
     else:
         raise galat
     try:
-        data = respon.json()
+        return respon.json()
     except ValueError:
         raise GeminiError("Jawaban Gemini bukan JSON yang valid.") from None
-    hasil = baca_jawaban(data)
+
+
+def _model():
+    return os.environ.get("GEMINI_MODEL", "").strip() or MODEL_BAWAAN
+
+
+def rekomendasi_lagu(teks, favorit, jumlah, era="", hindari=()):
+    model = _model()
+    teks = " ".join(str(teks or "").split())[:BATAS_TEKS]
+    prompt = _prompt(teks, list(favorit or []), jumlah, era, hindari)
+    simpanan = _cache.ambil(model + prompt)
+    if simpanan is not None:
+        return simpanan
+    badan = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": SKEMA},
+    }
+    hasil = baca_jawaban(_kirim(badan, model))
+    _cache.simpan(model + prompt, hasil)
+    return hasil
+
+
+SKEMA_PERIKSA = {
+    "type": "OBJECT",
+    "properties": {
+        "hasil": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "nomor": {"type": "INTEGER"},
+                    "tema": _PILIHAN_TEMA,
+                    "musik_ceria": {"type": "BOOLEAN"},
+                    "yakin": {"type": "BOOLEAN"},
+                },
+                "required": ["nomor", "tema", "musik_ceria", "yakin"],
+                "propertyOrdering": ["nomor", "tema", "musik_ceria", "yakin"],
+            },
+        }
+    },
+    "required": ["hasil"],
+}
+
+
+def _prompt_periksa(daftar):
+    baris = "\n".join(f"{i}. {judul} - {artis}" for i, (judul, artis) in enumerate(daftar))
+    return f"""Kamu penilai lirik lagu. Nilai setiap lagu di bawah ini secara independen.
+
+Daftar lagu:
+{baris}
+
+Untuk setiap lagu isi:
+- "tema": emosi dominan LIRIK lagu, satu dari: {", ".join(TEMA)}. Lagu tentang melepas seseorang, perpisahan, penyesalan, minta maaf, atau hubungan yang berakhir bertema "sedih" atau "rindu", walaupun musiknya ringan.
+- "musik_ceria": true hanya bila musiknya memang upbeat atau ceria.
+- "yakin": true hanya bila kamu benar-benar mengenal lagu ini dan isi liriknya. Bila ragu, isi false.
+Jangan menebak. Jawab sesuai nomor lagu."""
+
+
+def periksa_lagu(daftar):
+    if not daftar:
+        return {}
+    model = _model()
+    prompt = _prompt_periksa(daftar)
+    simpanan = _cache.ambil(model + prompt)
+    if simpanan is not None:
+        return simpanan
+    badan = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": SKEMA_PERIKSA},
+    }
+    data = _kirim(badan, model)
+    try:
+        bagian = data["candidates"][0]["content"]["parts"]
+        teks = "".join(p.get("text", "") for p in bagian if not p.get("thought"))
+        isi = json.loads(re.sub(r"^```(?:json)?|```$", "", teks.strip()).strip())
+        daftar_hasil = isi["hasil"]
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise GeminiError("Jawaban pemeriksaan Gemini tidak valid.") from None
+    hasil = {}
+    for item in daftar_hasil if isinstance(daftar_hasil, list) else []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            nomor = int(item.get("nomor"))
+        except (TypeError, ValueError):
+            continue
+        if 0 <= nomor < len(daftar):
+            hasil[nomor] = {"tema": _tema(item.get("tema")), "musik_ceria": bool(item.get("musik_ceria")), "yakin": bool(item.get("yakin"))}
     _cache.simpan(model + prompt, hasil)
     return hasil

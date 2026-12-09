@@ -1,6 +1,3 @@
-# Aturan suasana bawaan (hanya dibaca). Untuk menambah atau mengubah, pakai halaman "Atur Suasana"
-# atau file config/suasana_kustom.json, jangan ubah berkas ini.
-
 DAFTAR_GENRE = [
     "Pop", "Rap/Hip Hop", "Rock", "Dance", "R&B", "Alternative", "Electro", "Folk",
     "Reggae", "Jazz", "Classical", "Films/Games", "Metal", "Soul & Funk", "Blues",
@@ -13,9 +10,7 @@ def _r(kata, genre, mood, tempo, kunci, kueri=()):
     return {"kata": kata, "genre": genre, "mood": mood, "tempo": tempo, "kunci": kunci, "kueri": list(kueri)}
 
 
-# Setiap aturan: kata pemicu, genre Deezer, mood, tempo, kata kunci playlist, dan query playlist tambahan.
 ATURAN_BAWAAN = [
-    # --- perasaan ---
     _r(["senang", "bahagia", "ceria", "gembira", "happy", "riang", "good mood", "feel good", "feeling good", "feelin good", "good vibes", "suka cita", "bersuka ria", "excited", "antusias"],
        ["Pop", "Dance"], ["ceria", "bahagia"], "sedang", "lagu ceria", ["feel good hits", "lagu bahagia"]),
     _r(["sedih", "galau", "patah hati", "kecewa", "menangis", "nangis", "sad", "broken heart", "heartbreak", "putus cinta", "putus", "baper", "terluka", "hancur", "breakup", "ditinggal", "diselingkuhi"],
@@ -49,7 +44,6 @@ ATURAN_BAWAAN = [
     _r(["misterius", "gelap", "dark", "horor", "horror", "seram", "creepy", "moody"],
        ["Alternative", "Electro"], ["misterius", "gelap"], "lambat", "lagu gelap", ["dark moody songs"]),
 
-    # --- suasana santai dan ketenangan ---
     _r(["santai", "rileks", "relax", "chill", "selow", "slow", "leyeh", "weekend", "akhir pekan", "libur"],
        ["Pop", "Jazz", "Folk"], ["santai", "tenang"], "lambat", "lagu santai", ["chill vibes", "lagu santai"]),
     _r(["tenang", "damai", "kalem", "meditasi", "yoga", "mindfulness", "spa", "menenangkan", "tenangkan", "meredakan", "redakan", "meredam", "redam", "adem", "peaceful", "calm"],
@@ -63,7 +57,6 @@ ATURAN_BAWAAN = [
     _r(["ngopi", "kafe", "cafe", "coffee", "masak", "memasak", "dapur", "brunch", "sore"],
        ["Jazz", "Folk", "Pop"], ["hangat", "santai"], "sedang", "lagu cafe", ["coffee shop", "lagu cafe akustik"]),
 
-    # --- aktivitas ---
     _r(["belajar", "fokus", "konsentrasi", "ngerjain tugas", "study", "skripsi", "ujian", "kuliah", "membaca", "baca buku", "deep work", "focus"],
        ["Jazz", "Classical", "Electro"], ["fokus", "tenang"], "lambat", "lagu belajar", ["study music", "focus lofi"]),
     _r(["kerja", "kantor", "ngoding", "coding", "wfh", "lembur", "produktif", "bekerja", "working"],
@@ -87,7 +80,6 @@ ATURAN_BAWAAN = [
     _r(["camping", "hiking", "gunung", "mendaki", "api unggun", "alam", "kemah", "naik gunung"],
        ["Folk", "Country", "Pop"], ["hangat", "bebas"], "sedang", "lagu camping", ["campfire songs", "lagu camping akustik"]),
 
-    # --- momen khusus ---
     _r(["pernikahan", "nikahan", "kondangan", "nikah", "wedding", "lamaran", "anniversary", "resepsi", "akad"],
        ["Pop", "R&B", "Soul & Funk"], ["romantis", "sakral"], "lambat", "lagu pernikahan", ["wedding songs", "lagu pernikahan"]),
     _r(["natal", "christmas", "xmas", "desember ceria"],
@@ -97,7 +89,6 @@ ATURAN_BAWAAN = [
     _r(["anak", "balita", "kids", "nursery", "dongeng", "bayi", "paud"],
        ["Kids"], ["ceria", "polos"], "sedang", "lagu anak", ["lagu anak anak", "kids songs"]),
 
-    # --- permintaan genre ---
     _r(["rock"], ["Rock"], ["bertenaga"], "cepat", "rock", ["rock hits"]),
     _r(["metal"], ["Metal"], ["keras"], "cepat", "metal", ["metal hits"]),
     _r(["punk", "pop punk", "emo", "skate punk"], ["Rock", "Alternative"], ["lantang", "bebas"], "cepat", "pop punk", ["pop punk hits"]),

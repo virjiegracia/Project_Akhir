@@ -241,7 +241,7 @@ def buat_suasana_baru(kunci, kata, genre, mood, tempo, kueri):
     if aturan_efektif(kunci) is not None:
         raise PengaturanTidakValid("Nama suasana itu sudah ada. Pilih nama lain atau tambahkan kata ke suasana yang ada.")
     entri = {"kunci": kunci, "kata": kata, "genre": genre, "mood": mood, "tempo": tempo, "kueri": kueri}
-    _buat(kunci, entri)  # validasi saja; galat dilempar ke pemanggil
+    _buat(kunci, entri)
     data, _ = muat_kustom()
     if len(data["aturan"]) >= MAKS_ATURAN_KUSTOM:
         raise PengaturanTidakValid(f"Pengaturan kustom sudah mencapai batas {MAKS_ATURAN_KUSTOM} entri.")
@@ -269,7 +269,6 @@ def ubah_suasana(kunci, genre=None, mood=None, tempo=None, kueri=None):
 
 
 def hapus_pengaturan(kunci):
-    """Mengembalikan suasana bawaan ke aslinya, atau menghapus suasana buatan sendiri."""
     data, _ = muat_kustom()
     data["aturan"] = [e for e in data["aturan"] if " ".join(str(e.get("kunci", "")).lower().split()) != kunci]
     simpan_kustom(data)
@@ -284,7 +283,6 @@ def _rapikan(data):
 
 
 def ringkasan_kustom():
-    """Daftar perubahan pengguna untuk ditampilkan: (kunci, bawaan?, tambahan, dihapus)."""
     data, _ = muat_kustom()
     hasil = []
     for entri in data["aturan"]:
