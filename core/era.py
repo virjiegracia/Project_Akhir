@@ -126,3 +126,15 @@ def teks_era(tag):
 def query_era(kata):
     kecil = str(kata or "").lower()
     return "terbaru" in kecil or "nostalgia" in kecil or "hits" in kecil or bool(re.search(r"(?<![0-9])(19|20)[0-9]0?an|20[0-9]{2}", kecil))
+
+
+def petunjuk_gemini(tag):
+    """Kalimat era untuk prompt Gemini; kosong bila pengguna tidak menyiratkan era."""
+    tmin, tmaks = tag.get("tahun_min", 0), tag.get("tahun_maks", 0)
+    if tmin and tmaks:
+        return f"dirilis antara tahun {tmin} dan {tmaks}"
+    if tag.get("era") == ERA_BARU:
+        return f"lagu baru, dirilis {tahun_sekarang() - USIA_BARU} sampai {tahun_sekarang()}"
+    if tag.get("era") == ERA_LAMA:
+        return f"lagu lama, dirilis {USIA_LAMA} tahun lalu atau lebih (sebelum {tahun_sekarang() - USIA_LAMA + 1})"
+    return ""

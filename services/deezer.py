@@ -191,13 +191,14 @@ def _tahun(tanggal):
 
 def info_album(album_id):
     if not album_id:
-        return {"genre": [], "label": ""}
+        return {"genre": [], "label": "", "tahun": 0}
     data = _ambil(f"/album/{album_id}")
     wadah = data.get("genres")
     genre = wadah.get("data") or [] if isinstance(wadah, dict) else []
     return {
         "genre": [str(g["name"]) for g in genre if isinstance(g, dict) and g.get("name")],
         "label": str(data.get("label") or ""),
+        "tahun": _tahun(data.get("release_date")),
     }
 
 
